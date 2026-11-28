@@ -1,127 +1,262 @@
-# Build, QEMU, USB ECM & On-Device Testing Guide
+# Building & Running HakiOS (`v0.62e`) on `ruby` From Scratch
 
-## 1. Environment (WSL2 Debian on ext4)
+> [Русская версия (BUILD_RU.md)](BUILD_RU.md)
 
-Keep both this repository (`~/hackios/ruby`), the kernel tree (`~/hackios/hakios-xnu-kernel`), and the portable toolchain (`~/hackios/env`) inside the Linux filesystem (ext4 in WSL2), **not** on Windows NTFS — NTFS breaks case-sensitive headers when unpacking Linux/Darwin sysroots.
+This guide covers everything from a clean Windows 10/11 PC to a bootable **`boot_a`** image running **iOS 16.5 (Darwin 22.5)** with **hardware Arm Mali-G68 MC4 (Valhall `v9` @ 800 MHz, Mesa 25.0.7 Panfrost OpenGL ES 3.1)**, **FT3680 touchscreen**, **persistent `/private/var`**, and **zero modification to Android/userdata partitions**.
 
-```sh
-ENV_DIR="$HOME/hackios/env"
-cd "$ENV_DIR"
-sh restore-permissions.sh
+---
 
-cd "$HOME/hackios/ruby"
-tools/blobs.sh restore   # restores large base images from ~/hackios/blobs (verified via BLOBS.sha256)
-```
+## 0. Requirements
 
-## 2. Building the Current `v0.55f` Image
+- **Phone:** Redmi Note 12 Pro 5G (`ruby`, MT6877), unlocked bootloader, USB cable.
+  - **Back up your stock `boot.img` first** (e.g. from your current ROM zip or TWRP/root) and keep it in `C:\platform-tools\boot.img`. Only `boot_a` is ever flashed; Android and all user data stay untouched.
+- **PC:** Windows 10/11 (x86_64) with virtualization enabled in BIOS, **~25 GB free disk space** (peak ~20 GB during IPSW extraction and Mesa compilation; ~11 GB steady state).
+- **IPSW:** Apple iOS 16.5 (`20F66`) for iPhone X (`iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw`) — download from [ipsw.me](https://ipsw.me/iPhone10,3) (do not commit Apple files or `identity.h` to git).
+  - Expected SHA-256: `c1091c401f67e3aa7cdfeb2cc19e6c79be3c957aae4e097a019e9ccea07d52f2`
 
-`build_v50.py` compiles `ebsprobe/v50_loader.c` + `ebsprobe/v50_asm.S` into `v50_loader.efi`, packs the source-built `hakios-kernel` and `userland/hello` into `PAYLOAD.XNP`, and embeds both into the Mu-Silicium Android `boot.img` v2 container.
+---
 
-```sh
-cd ~/hackios/ruby
-~/hackios/env/run.sh python -B build_v50.py
-```
+## 1. Windows Setup (WSL2, `fastboot`, `usbipd-win`)
 
-Outputs are written to `out/v55f/`:
-- `Mu-ruby-v0.55f-hakios-usb-ecm.img` — Android `boot` v2 image ready for testing
-- `v50_loader.efi` & `PAYLOAD.XNP` — extracted payloads for QEMU verification
-- `manifest.json` — SHA-256 hashes and packaging margins
-
-To build the optional Apple splash boot variant (black screen + white logo; switches to red verbose log on panic, `VolUp+VolDown` returns to UEFI summary):
-
-```sh
-~/hackios/env/run.sh python -B build_v50.py --apple-splash
-```
-
-Reproducible kernel configuration, XNU patches (`xnu-v0.54d-fixes.patch` for `io_map()` 16 KiB VA overlap + Cortex-A78 `FEAT_CCIDX`), MT6877 drivers (`hakios.mtk_buttons.c`, `hakios.mtk_touch.c`, `hakios.mtk_ufs_ro.c`, `hakios.mtk_usb_ecm.c`), and PID 1 source (`userland/hello.c`) are tracked under `v50-kernel-config/`.
-
-## 3. Verifying in QEMU (8-Core SMP + TCP Console / Bench)
-
-Every release is verified in 8-core QEMU with 8 GiB RAM and `virtio-net-device` port forwarding before touching real hardware:
-
-```sh
-qemu-system-aarch64 \
-  -M virt,gic-version=3 -cpu cortex-a76 -smp 8 -m 8192 \
-  -bios ~/hackios/env/runtime/rootfs/usr/share/qemu-efi-aarch64/QEMU_EFI.fd \
-  -device ramfb \
-  -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2323-192.168.7.2:2323,hostfwd=tcp:127.0.0.1:2324-192.168.7.2:2324,hostfwd=tcp:127.0.0.1:2325-192.168.7.2:2325 \
-  -device virtio-net-device,netdev=n0 \
-  ...
-```
-
-Once `TCP READY` appears, test the full TCP stack against `127.0.0.1`:
-
-```sh
-python3 tools/ruby_net.py --host 127.0.0.1 cmd info
-python3 tools/ruby_net.py --host 127.0.0.1 bench --mb 2
-python3 tools/ruby_net.py --host 127.0.0.1 cmd return
-```
-
-## 4. Testing on Redmi Note 12 Pro 5G (`ruby`) + USB ECM via `usbipd-win`
-
-- `fastboot boot` is unreliable on this MediaTek LK build, so testing uses temporary `boot` flashing with an immediate restore of your verified stock `boot.img` afterward.
-- Every image in this repository is strictly **RAM-only / UFS read-only** (zero writes to phone storage).
-
-### One-time Windows host setup
-
-Install `usbipd-win` in an Administrator PowerShell (reopen PowerShell afterward):
+Run in **PowerShell as Administrator**:
 
 ```powershell
+# 1. Install WSL2 with Debian (reboot Windows if prompted, then create your Linux user)
+wsl --install -d Debian
+
+# 2. Install usbipd-win (forwards the phone's USB CDC-ECM network interface into WSL2)
 winget install --exact dorssel.usbipd-win
 ```
 
-### Flash and attach USB ECM to WSL2 Debian
+3. Download **Android SDK Platform-Tools** (`fastboot.exe` / `adb.exe`) and unpack to `C:\platform-tools\`. Copy your stock `boot.img` there as a rollback backup.
+
+> **Important:** Keep all repositories, IPSW extractions, and builds inside WSL's Linux filesystem (`~/hackios/`), **never** under `/mnt/c/` — NTFS is slow for compilation and breaks Linux symlinks/permissions.
+
+---
+
+## 2. WSL2 Debian Dependencies & iOS Toolchain
+
+Open the **Debian (WSL2)** terminal and install the build tools:
+
+```bash
+sudo apt update
+sudo apt install -y \
+  git curl wget ca-certificates make cmake ninja-build meson \
+  clang lld llvm llvm-dev bison flex m4 perl pkg-config \
+  autoconf automake libtool p7zip-full xz-utils unzip \
+  python3 python3-pip python3-venv python3-mako python3-yaml python3-packaging \
+  libssl-dev libxml2-dev zlib1g-dev liblzma-dev iproute2 usbutils
+```
+
+Install the **Theos Linux iPhone toolchain** (`ld64`, `ldid`, `cctools`) and **`iPhoneOS16.5.sdk`** into `~/theos`:
+
+```bash
+mkdir -p ~/theos/toolchain/linux ~/theos/sdks
+
+# 1. Prebuilt Linux -> Darwin toolchain (provides ld64, ldid, lipo, etc.)
+curl -L https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain.tar.xz \
+  | tar -xJ -C ~/theos/toolchain/linux
+
+# 2. iPhoneOS 16.5 SDK (needed by XNU host tools, userland, and Mesa)
+curl -L https://github.com/theos/sdks/archive/refs/heads/master.tar.gz -o /tmp/theos-sdks.tar.gz
+tar -xzf /tmp/theos-sdks.tar.gz --wildcards "sdks-master/iPhoneOS16.5.sdk/*" -C /tmp
+mv /tmp/sdks-master/iPhoneOS16.5.sdk ~/theos/sdks/
+rm -rf /tmp/theos-sdks.tar.gz /tmp/sdks-master
+```
+
+*(If your toolchain archive unpacks to a folder other than `~/theos/toolchain/linux/iphone`, rename/symlink it so `~/theos/toolchain/linux/iphone/bin/ld64` exists.)*
+
+---
+
+## 3. Clone Repositories & Apply `ruby` Overlay
+
+```bash
+mkdir -p ~/hackios
+cd ~/hackios
+
+# 1. Upstream HakiOS XNU kernel pinned to the tested base commit
+git clone https://github.com/oosexgang/hakios-xnu-kernel.git
+(cd hakios-xnu-kernel && git checkout 63fc2b4)
+
+# 2. This repository (MT6877 UEFI loader, drivers, Mesa Valhall v9 patches, NBD host tools)
+git clone https://github.com/SergShast2010/hackios-ruby.git ruby
+
+# 3. Apply ruby drivers, device config, Mesa Panfrost v9 patches, and userland tools
+~/hackios/ruby/tools/apply_ruby_overlay.sh
+
+# 4. Fetch & patch Apple XNU 8796.121.2 source tree + build host tools (mig, xnu-clang, ld64)
+cd ~/hackios/hakios-xnu-kernel
+./xnu/apply.sh
+~/hackios/ruby/tools/apply_ruby_overlay.sh --xnu-src-only
+./xnu-deps/setup.sh
+```
+
+### UEFI Packaging Base (`inputs/Mu-ruby-v0.32b-appsync.img`)
+
+`build_v50.py` repacks the UEFI/Android `boot.img` shell using `inputs/Mu-ruby-v0.32b-appsync.img` (Mu-Silicium UEFI container).
+- If you already have `inputs/` or a release archive (`BLOBS.sha256`), restore it via `./tools/blobs.sh restore`.
+- Otherwise, see the `BLOBS.sha256` manifest or build the Mu-Silicium UEFI payload for `ruby` once and place it at `~/hackios/ruby/inputs/Mu-ruby-v0.32b-appsync.img`.
+
+---
+
+## 4. Extract iOS 16.5 (`20F66`) Assets From IPSW
+
+Place `iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw` somewhere accessible (e.g. `~/Downloads/` or `/mnt/c/Users/<you>/Downloads/`), verify its SHA-256, and extract only what NBD needs (no wasted `system.apfs` copy):
+
+```bash
+IPSW=/path/to/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw
+sha256sum "$IPSW"
+# Expect: c1091c401f67e3aa7cdfeb2cc19e6c79be3c957aae4e097a019e9ccea07d52f2
+
+cd ~/hackios/hakios-xnu-kernel
+mkdir -p sysimage
+
+# 1. Extract Apple DeviceTree and generate xnuloader/identity.h (D22AP / iPhone10,3)
+python3 sysimage/ipsw-member.py "$IPSW" Firmware/all_flash/DeviceTree.d22ap.im4p \
+  -o sysimage/DeviceTree.d22ap.im4p
+./xnuloader/mkidentity.sh sysimage/DeviceTree.d22ap.im4p > xnuloader/identity.h
+
+# 2. Extract raw APFS OS & App cryptexes (served directly by ruby_nbd.py)
+python3 sysimage/ipsw-member.py "$IPSW" 096-04666-078.dmg -o sysimage/cryptex-os.dmg
+python3 sysimage/ipsw-member.py "$IPSW" 096-03536-083.dmg -o sysimage/cryptex-app.dmg
+
+# 3. Extract rootfs DMG -> rootfs.slt + var.skel + raw rootfs.apfs (5.24 GiB), then delete temp DMG
+python3 sysimage/ipsw-member.py "$IPSW" 096-04088-077.dmg -o sysimage/rootfs.dmg
+7z l -slt sysimage/rootfs.dmg > sysimage/rootfs.slt
+python3 userland/tools/mkvarskel.py sysimage/rootfs.slt -o sysimage/var.skel
+python3 tools/apfs/dmg.py extract sysimage/rootfs.dmg sysimage/rootfs.apfs --apfs
+rm -f sysimage/rootfs.dmg
+
+# 4. Create a blank 2 GiB sparse persistent /private/var image (formatted on first boot by iOS)
+truncate -s 2G sysimage/var.hfs
+```
+
+Disk usage in `sysimage/` after cleanup is **~8.5 GB** (`rootfs.apfs` 5.24 GiB + `cryptex-os.dmg` 2.54 GiB + `cryptex-app.dmg` 10 MiB + sparse `var.hfs`).
+
+---
+
+## 5. Compile Kernel, Mesa Panfrost `v9`, Userland & `boot_a`
+
+### 5.1 Build XNU Kernel (with MT6877 drivers + Mali-G68 MC4 @ 800 MHz)
+
+```bash
+cd ~/hackios/hakios-xnu-kernel
+python3 tools/hakios-config.py defconfig ruby
+make kernel -j$(nproc)
+```
+
+Output: `~/hackios/hakios-xnu-kernel/hakios-kernel` (~15 MB Mach-O).
+
+### 5.2 Build Mesa 25.0.7 Panfrost (Valhall `v9` / Mali-G68 `0x9204`)
+
+```bash
+cd ~/hackios/hakios-xnu-kernel
+DRIVERS="softpipe,panfrost" ./tools/mk-mesa.sh
+```
+
+This downloads `mesa-25.0.7.tar.xz` (SHA-256 verified), applies `panfrost-darwin.patch` (Valhall `v9`, Mali-G68 `0x9204`, Darwin zero-copy `IOSurface` without Transaction Elimination), compiles with `xnu-clang` + `iPhoneOS16.5.sdk`, and installs `prebuilt/mesa/libOSMesa.8.dylib` (~14 MB, fake-signed).
+
+### 5.3 Build Userland (`flashboot.apfs` + `root.apfs`)
+
+```bash
+cd ~/hackios/hakios-xnu-kernel/userland
+FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 PREBUILT=0 ./build.sh
+```
+
+What this builds:
+- `userland/flashboot.apfs` (512 KiB) — tiny `md0` ramdisk packed into `boot_a` (`stage0` + mountpoints).
+- `userland/root.apfs` (~5.8 MiB compressed) — served over USB NBD as `/dev/nbd1`: `init`, 413 LaunchDaemons (`REST=1`), `libhakios.dylib`, `libhakios.sb.dylib`, `libhakios.gl.dylib`, `libOSMesa.8.dylib`, `ruby_ctld` (`:2323`), `mali_test`, `gl_test`, and `rwtouch`.
+
+*(If you only changed `userland` or Mesa later, you do **not** need to reflash `boot_a` — just rebuild `root.apfs` and restart `ruby_nbd.py`.)*
+
+### 5.4 Build Bootable `boot_a` Images
+
+```bash
+cd ~/hackios/ruby
+
+# Recommended: early kernel logs -> real iOS 16.5 Apple TGA splash -> SpringBoard
+python3 build_v50.py --darwin --apple-splash \
+  --out out/v62e-splash \
+  --image-name Mu-ruby-v0.62e-darwin-splash.img
+
+# Optional: verbose console throughout boot (for debugging)
+python3 build_v50.py --darwin \
+  --out out/v62e \
+  --image-name Mu-ruby-v0.62e-darwin.img
+
+# Copy images + USB auto-attach helper to Windows platform-tools
+cp out/v62e-splash/Mu-ruby-v0.62e-darwin-splash.img /mnt/c/platform-tools/
+cp out/v62e/Mu-ruby-v0.62e-darwin.img /mnt/c/platform-tools/
+cp tools/ruby_usb_auto.ps1 /mnt/c/platform-tools/
+```
+
+*(If your `hakios-xnu-kernel` is not at `~/hackios/hakios-xnu-kernel`, export `HAKIOS_KERNEL_DIR=/your/path` before running `build_v50.py` and `ruby_nbd.py`.)*
+
+---
+
+## 6. Flash & Boot on `ruby`
+
+### One-Time `usbipd` Bind (First Boot Only)
+
+The very first time `ruby` boots into XNU and presents `1209:0003 (HakiOS USB ECM)` to Windows, bind it once in **PowerShell as Administrator**:
 
 ```powershell
-# 1. Make sure you have a verified stock boot.img backup first!
-cd C:\platform-tools
-.\fastboot flash boot .\Mu-ruby-v0.55f-hakios-usb-ecm.img
-.\fastboot reboot
-
-# 2. Wait for "TCP READY" on the phone screen, then find & attach 1209:0003 (HakiOS USB ECM):
-usbipd list
-usbipd bind --busid <BUSID>          # only needed once per port/device
-usbipd attach --wsl --busid <BUSID>  # keep a WSL2 Debian terminal open
+usbipd list                     # Find BUSID of 1209:0003 (e.g. 1-8)
+usbipd bind --busid 1-8         # Persisted across reboots; admin is not needed again
 ```
 
-### Bring up `cdc_ether` and talk to XNU from WSL2 Debian
+### Every Boot (No Race Conditions)
 
-```sh
-sudo modprobe cdc_ether
-ip -br link                          # look for MAC 02:00:5e:77:ee:01 (typically enx02005e77ee01)
-sudo ip addr add 192.168.7.1/24 dev enx02005e77ee01
-sudo ip link set enx02005e77ee01 up
+1. **Window 1 — WSL2 Debian** (start *before* rebooting the phone; asks `sudo` once to load `cdc_ether` and assign `192.168.7.1/24`):
+   ```bash
+   python3 ~/hackios/ruby/tools/ruby_nbd.py --darwin --auto-net
+   ```
+   Verify 3 units appear: `unit0` (`7978 MiB, RO`), `unit1` (`root.apfs, RO`), and `unit2` (`var.hfs, 2048 MiB, RW`).
 
-cd ~/hackios/ruby
-python3 tools/ruby_net.py cmd info
-python3 tools/ruby_net.py cmd mem
-python3 tools/ruby_net.py cmd ufs
-python3 tools/ruby_net.py bench --mb 16
-python3 tools/ruby_net.py shell
-```
+2. **Window 2 — Windows PowerShell** (auto-attaches `1209:0003` into WSL2 within ~1 second of boot):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\platform-tools\ruby_usb_auto.ps1
+   ```
 
-When finished, run `python3 tools/ruby_net.py cmd return` (or hold `VolUp+VolDown` for ~1.5 s) to return cleanly to the UEFI summary screen, reboot to fastboot, and restore stock `boot.img`:
+3. **Window 3 — Windows PowerShell** (put phone into fastboot via `VolDown + Power`, flash `boot_a`, keep USB cable plugged in):
+   ```powershell
+   cd C:\platform-tools
+   .\fastboot.exe flash boot_a .\Mu-ruby-v0.62e-darwin-splash.img
+   .\fastboot.exe reboot
+   ```
 
-```powershell
-.\fastboot flash boot .\boot.img
-.\fastboot reboot
-```
+4. **Controls & Diagnostics on Device:**
+   - **Power:** wake / sleep display.
+   - **Hold VolDown (~0.7 s):** `HOME` button (unlocks Lock Screen / returns to Home Screen).
+   - **Hold VolUp + VolDown (~1.5 s):** clean return to UEFI summary screen (`mtk_buttons`).
+   - **Live telemetry & GPU verification from WSL2:**
+     ```bash
+     cd ~/hackios/ruby
+     python3 tools/ruby_net.py cmd "sysctl kern.hakios.mali"
+     python3 tools/ruby_net.py cmd "sysctl kern.hakios.mtk_touch"
+     python3 tools/ruby_net.py cmd "run /redwood/bin/gl_test fill"
+     python3 tools/ruby_net.py cmd nbd
+     ```
+   - **Factory-reset iOS settings** (if a Settings tweak breaks SpringBoard): stop `ruby_nbd.py` and restart with `--reset-var`:
+     ```bash
+     python3 ~/hackios/ruby/tools/ruby_nbd.py --darwin --auto-net --reset-var
+     ```
+   - **Rollback to Android anytime:**
+     ```powershell
+     cd C:\platform-tools
+     .\fastboot.exe flash boot_a .\boot.img
+     .\fastboot.exe reboot
+     ```
 
-## 5. Historical `v0.40` / `v0.41b` Builds
+---
 
-The legacy QEMU-only binary-patch harness (`v0.41b`) remains intact and runnable:
+## 7. Quick Rebuild Cheatsheet
 
-```sh
-cd ~/hackios/ruby
-~/hackios/env/run.sh python -B quality-tools/test_patch_ranges.py
-~/hackios/env/run.sh python -B build_release.py
-~/hackios/env/run.sh python -B test_preempt.py --image out/Mu-ruby-v0.41-QEMU-ONLY.img --inherited 3
-~/hackios/env/run.sh python -B test_preempt.py --image out/Mu-ruby-v0.41-QEMU-ONLY.img --negative-phone-guard
-```
+| What you changed | Commands to rebuild | Reflash `boot_a`? |
+|---|---|---|
+| Kernel driver (`hakios.mtk_*.c`, `hakios.mali.cpp`, `MiniIO*.cpp`) | `make kernel -j$(nproc)` → `build_v50.py --darwin --apple-splash` | **Yes** |
+| Bootloader / `boot-args` (`ebsprobe/v50_loader.c`) | `build_v50.py --darwin --apple-splash` | **Yes** |
+| Mesa Panfrost (`tools/mesa/*`) | `DRIVERS="softpipe,panfrost" ./tools/mk-mesa.sh` → rebuild `root.apfs` | **No** (restart `ruby_nbd.py`) |
+| Userland (`init`, `libhakios*.dylib`, `ruby_ctld`, `rc.jobs`) | `FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 ./build.sh` | **No** (restart `ruby_nbd.py`) |
 
-To inspect or rebuild the exact `v0.40` on-device baseline:
-
-```sh
-git worktree add ../ruby-v0.40 v0.40
-(cd ../ruby-v0.40 && tools/blobs.sh restore)
-```
+> **Tip:** Avoid toggling **Bold Text** or **Display Zoom** in iOS Settings — both trigger a font-cache respring that crashes SpringBoard under HakiOS. If triggered, recover in 10 seconds with `--reset-var`.

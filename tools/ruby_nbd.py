@@ -48,8 +48,8 @@ HELLO_RSP_FMT    = "<IIIIQ"     # 24 bytes
 REQ_FMT          = "<IIQII"     # 24 bytes
 RSP_FMT          = "<IIII"      # 16 bytes
 
-MKAPFS_PY        = Path("/home/sergsh/hackios/hakios-xnu-kernel/tools/apfs/mkapfs.py")
-XNU_ROOT         = Path("/home/sergsh/hackios/hakios-xnu-kernel")
+XNU_ROOT         = Path(os.environ.get("HAKIOS_KERNEL_DIR", str(Path.home() / "hackios" / "hakios-xnu-kernel")))
+MKAPFS_PY        = XNU_ROOT / "tools" / "apfs" / "mkapfs.py"
 
 APFS_HELLO_C = r'''
 /* Minimal freestanding arm64 Mach-O test binary executed from network-mounted APFS (/mnt/bin/apfs_hello) */

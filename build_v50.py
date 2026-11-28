@@ -13,10 +13,11 @@ from tempfile import TemporaryDirectory
 import package_image
 from v41_artifacts import PACK_BASE, ROOT
 
-DEFAULT_KERNEL = Path('/home/sergsh/hackios/hakios-xnu-kernel/hakios-kernel')
-DEFAULT_RAMDISK = Path('/home/sergsh/hackios/hakios-xnu-kernel/userland/hello')
-MKPAYLOAD = Path('/home/sergsh/hackios/hakios-xnu-kernel/xnuloader/mkpayload.py')
-MKAPFS = Path('/home/sergsh/hackios/hakios-xnu-kernel/tools/apfs/mkapfs.py')
+HAKIOS_KERNEL_DIR = Path(os.environ.get('HAKIOS_KERNEL_DIR', str(Path.home() / 'hackios' / 'hakios-xnu-kernel')))
+DEFAULT_KERNEL = HAKIOS_KERNEL_DIR / 'hakios-kernel'
+DEFAULT_RAMDISK = HAKIOS_KERNEL_DIR / 'userland' / 'hello'
+MKPAYLOAD = HAKIOS_KERNEL_DIR / 'xnuloader' / 'mkpayload.py'
+MKAPFS = HAKIOS_KERNEL_DIR / 'tools' / 'apfs' / 'mkapfs.py'
 V50_OUT = ROOT / 'out' / 'v56b'
 V50_IMAGE = 'Mu-ruby-v0.56b-hakios-nbd-apfs.img'
 
@@ -30,7 +31,7 @@ def build_v50_efi(work: Path, apple_splash: bool = False, darwin: bool = False) 
         'clang', '--target=aarch64-unknown-windows', '-ffreestanding', '-fno-builtin',
         '-fno-stack-protector', '-fshort-wchar', '-mgeneral-regs-only', '-mstrict-align', '-mno-stack-arg-probe',
         '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
-        '-I/home/sergsh/hackios/hakios-xnu-kernel/xnuloader',
+        f'-I{HAKIOS_KERNEL_DIR / "xnuloader"}',
     ]
     if apple_splash:
         flags.append('-DV50_APPLE_SPLASH=1')
@@ -152,7 +153,7 @@ if __name__ == '__main__':
         if a.out == V50_OUT:
             a.out = ROOT / 'out' / 'v60f'
         if a.ramdisk == DEFAULT_RAMDISK:
-            a.ramdisk = Path('/home/sergsh/hackios/hakios-xnu-kernel/userland/flashboot.apfs')
+            a.ramdisk = HAKIOS_KERNEL_DIR / 'userland' / 'flashboot.apfs'
         if a.kernel_version == 'ruby-v0.56b-mt6877':
             a.kernel_version = 'ruby-v0.62e-darwin16.5'
     build(a.out, a.kernel, a.ramdisk, a.cmdline, a.kernel_version, a.pack_base, apple_splash=a.apple_splash, darwin=a.darwin, image_name=a.image_name)

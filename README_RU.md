@@ -1,158 +1,123 @@
 # HakiOS / XNU для Redmi Note 12 Pro 5G (`ruby`)
 
 [![Device](https://img.shields.io/badge/device-Redmi%20Note%2012%20Pro%205G%20(ruby)-blue)](docs/HARDWARE.md)
-[![SoC](https://img.shields.io/badge/SoC-MediaTek%20MT6877-orange)](docs/HARDWARE.md)
-[![Kernel](https://img.shields.io/badge/kernel-XNU%208796%20%2F%20Darwin%2022.5-black)](#архитектура-загрузки)
-[![Tag](https://img.shields.io/badge/latest-v0.60b-brightgreen)](#этапы-ветка-main)
-[![Status](https://img.shields.io/badge/на%20телефоне-iOS%2016.5%20SpringBoard%20ЗАПУЩЕН-brightgreen)](#подтверждение-на-реальном-телефоне)
+[![SoC](https://img.shields.io/badge/SoC-MediaTek%20MT6877%20(Dimensity%201080)-purple)](docs/HARDWARE.md)
+[![GPU](https://img.shields.io/badge/GPU-Mali--G68%20MC4%20(Valhall%20v9%20%40%20800%20MHz)-brightgreen)](#аппаратный-gpu-mali-g68-mc4-opengl-es-31)
+[![Status](https://img.shields.io/badge/status-iOS%2016.5%20SpringBoard%20%2B%20Touch%20%2B%20GPU-brightgreen)](#подтверждение-на-железе-ios-165-на-ruby)
+[![Latest](https://img.shields.io/badge/latest-v0.62e-informational)](https://github.com/SergShast2010/hackios-ruby/tags)
 
-> **Язык:** [English](README.md) | Русский
+> [English version (README.md)](README.md) · **[Инструкция сборки с нуля (RU)](docs/BUILD_RU.md)** · **[From-Scratch Build Guide (EN)](docs/BUILD.md)**
 
-**УСПЕХ — Полноценная iOS 16.5 (`20F66`, Darwin 22.5) загружается до живого экрана блокировки и рабочего стола SpringBoard с анимациями на реальном Xiaomi Redmi Note 12 Pro 5G (`ruby`, MediaTek MT6877 / Dimensity 1080) по USB NBD с НУЛЁМ записей на UFS-флешку телефона!**
+Нативный запуск **Apple XNU 8796.121.2 (Darwin 22.5 / iOS 16.5 `20F66`)** на **Xiaomi Redmi Note 12 Pro 5G (`ruby`, MediaTek MT6877 / Dimensity 1080)** через собственный UEFI-загрузчик (`v50_loader.efi`) с **рабочим тачскрином FT3680**, **аппаратным GPU Arm Mali-G68 MC4 (Valhall `v9`) на Mesa 25.0.7 Panfrost OpenGL ES 3.1** и **без единого изменения разделов Android/UFS**.
 
-Вся история проекта ведётся в одной линейной ветке `main` — от раннего bring-up на бинарных патчах (`v0.40 → v0.41b`) до текущего ядра **HakiOS / XNU 8796** из исходников (`v0.50 → v0.60b`), загружающего полный **userland iPhone X (`D22AP`) iOS 16.5** поверх нашего стека **USB 2.0 CDC-ECM (~38 МБ/с) + HNBD v1**, с **4064 МиБ ОЗУ выше 4 ГБ (`0x140000000`)**, **8-ядерным PSCI SMP**, **GICv3 + виртуальным таймером**, **MiniIOMobileFramebuffer 60 Гц**, **физическими кнопками (`MT6359` + `KPD`)** (`Power` — пробуждение, удержание `VolDown` → `Home`, `VolUp+VolDown` → чистый возврат в UEFI) и **строго read-only UFS**.
-
----
-
-## Подтверждение на реальном телефоне — iOS 16.5 SpringBoard на `ruby` (`v0.60b`)
-
-Реальные фотографии **Redmi Note 12 Pro 5G (`ruby`)** с запущенной iOS 16.5 (`20F66`) по USB NBD (ни одной записи на UFS, Android полностью цел):
-
-| `v0.60b` — Живой рабочий стол iOS 16.5 (`SpringBoard`) | `v0.60b` — Живой Lock Screen iOS 16.5 (`CoverSheet`) | `v0.60b` — Автоподхват USB ECM + составной NBD за 1 с |
-| :---: | :---: | :---: |
-| ![v0.60b iOS 16.5 Home Screen](docs/media/v0.60b-ios165-homescreen.png) | ![v0.60b iOS 16.5 Lock Screen](docs/media/v0.60b-ios165-lockscreen.png) | ![v0.60b USB ECM and NBD Host](docs/media/v0.60b-nbd-auto-host.png) |
-| Photos, App Store, Settings, Search, Phone, Safari, Messages — разблокировано физической `VolDown`→`Home` | Настоящие `backboardd` + `SpringBoard` на `ruby`, пробуждение физической кнопкой `Power` | `ruby_usb_auto.ps1` + `ruby_nbd.py --darwin --auto-net` (`unit0` 7.79 ГиБ + `unit1` 4 МиБ) |
-
-<details>
-<summary>Более ранние этапы на телефоне (<code>v0.55f</code>, <code>v0.54e</code>, <code>v0.51b</code>, <code>v0.50</code>)</summary>
-
-| `v0.55f` — USB ECM `PASS!` (`38.7 / 37.6 МБ/с`) | `v0.55f` — Тест DMA 16 МиБ + TCP-консоль | `v0.54e` — 4064 МиБ ОЗУ `>4 ГБ` + 8 ядер |
-| :---: | :---: | :---: |
-| ![v0.55f USB ECM Pass](docs/media/v0.55f-usb-ecm-pass.jpg) | ![v0.55f USB Bench and Shell](docs/media/v0.55f-usb-bench-shell.jpg) | ![v0.54e 4 GiB RAM Pass](docs/media/v0.54e-ram4g-pass.jpg) |
-| `GIC:OK SMP:OK BTN:OK UFS:OK USB:UP P1:OK`, `ESR=0` | `38.74 МБ/с` RX, `37.64 МБ/с` TX, `err=0`, `drop=0` | `RAMbase 0x140000000`, `4064 MB`, `8/8` ядер |
-
-| `v0.50` — Первая консоль XNU + PID 1 | `v0.50` — Чистый возврат в UEFI | `v0.51b` — Первый 8-ядерный SMP (`hw.ncpu=8`) |
-| :---: | :---: | :---: |
-| ![v0.50 XNU Console](docs/media/v0.50-xnu-console.png) | ![v0.50 PID 1 Pass](docs/media/v0.50-pid1-pass.png) | ![v0.51b 8-Core SMP Pass](docs/media/v0.51b-smp-8core-pass.png) |
-| GICv3, IOKit, MiniIOMFB 60 Гц, BSD `md0`, `/sbin/launchd` | `GICv3:OK BSD:OK PID1:OK`, `ESR=0` | `hw.ncpu=8`, `hw.activecpu=8`, `640 MB` ОЗУ |
-
-</details>
+Прошивается **только `boot_a`** (~6.56 МиБ) — корень iOS 16.5, OS/App cryptex-ы, userland и персистентный `/private/var` подаются с ПК по USB-кабелю через **HNBD v1**. Откат обратно в Android — одной командой `fastboot flash boot_a boot.img`.
 
 ---
 
-## Статус подсистем
+## Подтверждение на железе: iOS 16.5 на `ruby`
 
-| Подсистема | Статус | Подробности |
-| :--- | :---: | :--- |
-| **Mu-Silicium UEFI и Boot v2** | Подтверждено на телефоне | RAM-packed FAT16 (`BOOTAA64.EFI` + `PAYLOAD.XNP`), режимы `--darwin` и `--apple-splash` |
-| **Парсер live-FDT и ОЗУ `>4 ГБ`** | Подтверждено на телефоне | Валидация FDT (`0x47C80000`), окно **`4064 МиБ`** `0x140000000..0x23E000000` (резерв `<4 ГБ` `640 МиБ`) |
-| **Ядро XNU (`Darwin 22.5`) из исходников** | Подтверждено на телефоне | Включает фиксы `v0.54d` (`io_map()` 16 КиБ + `FEAT_CCIDX`) и Apple DeviceTree `D22AP` |
-| **GICv3 и виртуальный таймер (`PPI 27`)** | Подтверждено на телефоне | `GICD 0x0C000000`, `GICR 0x0C040000`, `CNTFRQ = 13 МГц`, USB `IRQ 160` (`SPI 128`) |
-| **8-ядерный PSCI SMP** | Подтверждено на телефоне | 6× Cortex-A55 + 2× Cortex-A78 через PSCI SMC (`hw.ncpu=8`, `hw.activecpu=8`) |
-| **Экран (`video_console` + IOMFB)** | Подтверждено на телефоне | Фреймбуфер LK `0x7C406000` (`1080×2400`, 60 Гц); `MiniIOMobileFramebuffer` `1125×2436` BGRA софт-рендер CA |
-| **Физические кнопки (`KPD` + `MT6359`)** | Подтверждено на телефоне | `Power` (сон/пробуждение), `VolUp`, `VolDown` (удержание ~0.7 с → `HOME`), `VolUp+VolDown` (1.5 с) → выход в UEFI |
-| **UFS (`ufshci@11270000`)** | Подтверждено на телефоне (RO) | Строго read-only опрос `LUN 0..2` (`77` разделов GPT), **0 записей** — Android не затронут |
-| **USB MTU3 + 36-бит QMU + CDC-ECM (`en0`)** | Подтверждено на телефоне | `VID 0x1209 / PID 0x0003`, `192.168.7.2/24`, **38.74 МБ/с RX / 37.64 МБ/с TX**, бит-точный CRC32 |
-| **Сетевой диск HNBD v1 (`/dev/nbd0..3`)** | Подтверждено на телефоне | Link-aware TCP блочный диск (`192.168.7.1:10809`): составной `rootfs + OS/App Cryptex` (`7.79 ГиБ`) + `root.apfs` |
-| **Полный userland iOS 16.5 (`SpringBoard`)** | **Подтверждено на телефоне (`v0.60b`)** | Настоящие `/sbin/launchd`, `dyld_shared_cache_arm64`, `backboardd`, Lock Screen и Home Screen с анимациями |
-| **Тачскрин (`SPI3` FocalTech `FT3680`)** | Следующий шаг (`v0.60c`) | В `v0.60b` отключён (`touchscreen=2` ещё не включён в boot-args); доводка аппаратного драйвера — далее |
-| **Персистентный `/private/var` (`var.hfs` на `nbd2`) и SSH** | Следующий шаг (`v0.60c`) | Сейчас `tmpfs`; добавим RW `var.hfs` по `nbd2` и `sshd` по USB (`192.168.7.2:22`) |
+| Рабочий стол iOS 16.5 (`SpringBoard`) | Экран блокировки iOS 16.5 | Автоподхват USB ECM + NBD (~1 с) |
+| :---: | :---: | :---: |
+| ![Рабочий стол iOS 16.5 на Redmi Note 12 Pro 5G](docs/media/v0.60b-ios165-homescreen.png) | ![Экран блокировки iOS 16.5 на Redmi Note 12 Pro 5G](docs/media/v0.60b-ios165-lockscreen.png) | ![Автоматическое подключение USB ECM и NBD](docs/media/v0.60b-nbd-auto-host.png) |
+
+### Аппаратный GPU Mali-G68 MC4 (OpenGL ES 3.1)
+
+Подтверждено на реальном `ruby` на этапах 1–4 (`v0.62a`–`v0.62d`), а в **`v0.62e`** подключён аппаратный `CoreAnimation` (`backboardd`/`SpringBoard`) и поднят разгон до 800 МГц:
+
+- **Питание и чип:** MT6359P PMIF (`VSRAM_GPU = 0.75 В`, `VGPU = 0.75 В`), домены SPM `MFG0..MFG5` (`0x3f/0x3f`), `MFGPLL1` (`POSDIV_POWER_4`, 450 МГц проверено → 800 МГц по умолчанию в `v0.62e`), `GPU_ID = 0x92041010` (`Mali-G68 Valhall v9 r1p1`), все 4 шейдерных ядра `READY` (`0x50005`).
+- **Ядро и IOKit:** 4-уровневый 48-битный AArch64 MMU, прерывания GICv3 `485/486/487` (`GPU/MMU/JOB`), IOKit-сервис `HakiosMali`, zero-copy импорт `IOSurface` с явной синхронизацией не-когерентного D-кэша (`22/22` проверок в `mali_test`).
+- **Mesa 25.0.7 Panfrost (`Valhall v9`):** `gl_test` выполнил **943 / 943** аппаратных OpenGL ES 3.1 задач с `0` ошибок MMU и `0` утечек (`1125×2436` при 450 МГц: clear `0.26 мс`, 1 текстура с альфой `1.28 мс`, 4 текстуры `4.31 мс`).
 
 ---
 
-## Архитектура загрузки (`v0.60b` iOS 16.5 через NBD)
+## Схема загрузки (`v0.62e`)
 
 ```text
-MediaTek LK (boot_a, Android boot.img v2 — прошивается только boot_a)
-  └─► Mu-Silicium UEFI (RAM-packed FAT16)
-        └─► BOOTAA64.EFI (ebsprobe/v50_loader.c + identity.h от D22AP)
-              ├─ Разбирает живой FDT от LK (0x47C80000) и выделяет 4064 МиБ ОЗУ на 0x140000000
-              ├─ Загружает PAYLOAD.XNP (ядро HakiOS XNU 8796 + 512 КиБ flashboot.apfs md0)
-              ├─ Ставит перехватчик V50XnuReturn и (опционально) логотип Apple
-              └─► XNU kernel_bootstrap() → 8-ядерный SMP → IOKit → MiniIOMobileFramebuffer
-                    ├─ mtk_buttons (KPD + PMIC MT6359: Power, VolUp, VolDown→HOME, VolUp+VolDown→UEFI)
-                    ├─ mtk_ufs_ro  (UFSHCI LUN 0..2 GPT, строго read-only)
-                    ├─ mtk_usb_ecm (MTU3 + 36-бит QMU DMA → en0 192.168.7.2/24)
-                    ├─ nbd0..3     (link-aware клиент HNBD v1 → ПК 192.168.7.1:10809)
-                    └─► PID 1 (stage0 в md0)
-                          ├─ Спокойно ждёт USB ECM линк и монтирует /dev/nbd1 (root.apfs) → /redwood
-                          ├─ exec /redwood/sbin/init → монтирует RO /dev/nbd0 (rootfs.apfs) → /flash
-                          ├─ sysctl kern.hakios_switch_root → / + /private/preboot
-                          ├─ Монтирует /dev/nbd0,c=1 (OS Cryptex / dyld_shared_cache) и ,c=2 (App Cryptex)
-                          └─► exec /sbin/launchd.darwin → backboardd → SpringBoard (Lock Screen и Home Screen)
+LK (стоковый загрузчик)
+ └─► boot_a: Mu-Silicium UEFI + v50_loader.efi (Apple D22AP DeviceTree, 3x 1125×2436)
+      └─► XNU 8796.121.2 (8/8 ядер, Mali-G68 MC4 @ 800 МГц, тач FT3680, USB ECM, HNBD)
+           ├─► md0 (flashboot.apfs, 512 КБ) -> stage0 спокойно ждёт подъёма USB-линка
+           ├─► /dev/nbd1 (RO) -> root.apfs (~5.8 МиБ: init, 413 демонов, Mesa Panfrost v9, ruby_ctld)
+           ├─► /dev/nbd0 (RO composite, 7.79 ГиБ без склейки на диске):
+           │     c=0: rootfs.apfs  |  c=1: Cryptexes/OS (dyld cache)  |  c=2: Cryptexes/App
+           ├─► /dev/nbd2 (RW) -> var.hfs (2 ГиБ sparse персистентный HFS+ Journaled /private/var)
+           └─► Настоящее яблочко iOS 16.5 (TGA) -> /sbin/launchd -> backboardd (Mali-G68) + SpringBoard
 ```
 
-Ключевые принципы:
-- **Ни одной записи на UFS:** прошивается только `boot_a` (возврат на Android стоковым `boot.img` занимает секунды). Все образы iOS (`rootfs.apfs`, cryptex-ы, `root.apfs`) лежат на ПК и отдаются по USB через виртуальный составной NBD без склейки 8-гигабайтного файла на диске.
-- **Автоподхват на ПК без спешки:** `tools/ruby_usb_auto.ps1` сам перехватывает `VID_1209&PID_0003` за ~1 с и пробрасывает в WSL2 Debian, а `tools/ruby_nbd.py --darwin --auto-net` автоматически поднимает `192.168.7.1/24` и раздаёт все разделы.
-- **Экранная диагностика:** при удержании `VolUp+VolDown` или панике ядра `v50_loader.efi` перехватывает управление и выводит `ESR`, статусы подсистем и лог ядра.
+---
+
+## Статус подсистем (`v0.62e`)
+
+| Подсистема | Статус | Детали |
+| :--- | :---: | :--- |
+| UEFI → XNU (`v50_loader`) | **РАБОТАЕТ** | Live FDT, Apple `D22AP` DeviceTree, настоящее яблочко iOS 16.5, чистый возврат в UEFI |
+| 8-ядерный SMP (`6×A55 + 2×A78`) | **РАБОТАЕТ** | PSCI CPU_ON, расширенный `FEAT_CCIDX` |
+| Дисплей (`MiniIOMobileFramebuffer`) | **РАБОТАЕТ** | `1125×2436 @ 3x` на OLED `1080×2400`, 4 потока вывода, `fb_ca_hz=120`, непрозрачное гашение `0xFF000000` (без сплэша Xiaomi) |
+| **GPU (`Mali-G68 MC4`, Valhall `v9`)** | **РАБОТАЕТ** | `hakios.mtk_mfg_mt6877.c` + `HakiosMali` IOKit + **Mesa 25.0.7 Panfrost v9** + `libhakios.gl.dylib` (`800 МГц`, zero-copy `IOSurface`) |
+| **Тачскрин (`FocalTech FT3680`)** | **РАБОТАЕТ** | MT6360 LDO3/LDO2 + SPI3 + автозагрузка прошивки в PRAM (`0x5662`), координаты 0..65535 |
+| Кнопки (`mtk_buttons`) | **РАБОТАЕТ** | `Power` экран · Удержание `VolDown` (0.7 с) = `HOME` · `VolUp+VolDown` (1.5 с) = возврат в UEFI |
+| USB-сеть (`mtk_usb_ecm`) | **РАБОТАЕТ** | USB2 QMU DMA CDC-ECM (`1209:0003`, `192.168.7.2/24`) + консоль `ruby_ctld` (`:2323`) |
+| Сетевое хранилище (`HNBD v1`) | **РАБОТАЕТ** | Составной `nbd0` (`7.79 ГиБ` RO), `nbd1` (`root.apfs` RO), `nbd2` (`var.hfs` RW) |
+| UFS (`mtk_ufs_ro`) | **ТОЛЬКО ЧТЕНИЕ** | Строго `mtk_ufs_ro=1`; Android и `userdata` не затрагиваются |
+| Userland iOS 16.5 (`SpringBoard`) | **РАБОТАЕТ** | `REST=1` (413 демонов), встроенные приложения, полные анимации (`ui_lite=0`), сохранение настроек |
 
 ---
 
-## Этапы (ветка `main`)
+## Быстрый старт
 
-| Тег | Этап | Где проверено | Результат |
-| :--- | :--- | :--- | :--- |
-| [`v0.40`](docs/history/PHONE_EVIDENCE.md) | Кооперативное переключение контекста XNU | Телефон + QEMU | Подтверждён `Switch_context` на реальном `ruby` |
-| `v0.41-wip`..`v0.41b` | Вытесняющая многозадачность по таймеру XNU AST | QEMU | Исправлено перекрытие `.extra`, IRQ `PPI 27` → `Switch_context` |
-| `v0.50` | Сборка HakiOS XNU из исходников + PID 1 | **Телефон** + QEMU | Живая консоль XNU, GICv3, IOKit, BSD `md0`, `Hello from user space on Darwin!` |
-| `v0.51b` | 8-ядерный PSCI SMP (ОЗУ `<4 ГБ`) | **Телефон** + QEMU | Подтверждены `hw.ncpu=8`, `hw.activecpu=8`, `640 МиБ` на `ruby` |
-| `v0.52`..`v0.53d` | Кнопки (`KPD`+`MT6359`), RO-UFS и поиск SError `>4 ГБ` | **Телефон** + QEMU | Работают все 3 кнопки, RO-UFS `LUN 2` (`77` разделов GPT), локализован SError |
-| `v0.54`..`v0.54d` | Фикс SError `>4 ГБ` (`io_map()` 16 КиБ + `FEAT_CCIDX`) | **Телефон** + QEMU | Найдена причина `SLVERR` на GICD (`0x0C000000`); чистый старт `2 ГБ` выше 4 ГБ |
-| `v0.54e` | Полное окно ОЗУ `4064 МиБ` выше 4 ГБ | **Телефон** + QEMU | Подтверждены `hw.memsize=4261412864` (`0x140000000`), `8/8` ядер, `ESR=0` |
-| `v0.55a`..`v0.55d` | USB MTU3 + TPHY v2 + энумерация EP0 | **Телефон** + QEMU | Починены регистры MTU3/TPHY, 32-бит `FIFO0`, отложенный `DATAEND`, чистое `HakiOS USB ECM` |
-| `v0.55e` | 36-битный QMU DMA + CDC-ECM `en0` (`ping`) | **Телефон** + QEMU | `USB:UP`, 5/5 ответов `ping` (`0.502 мс` мин, `0%` потерь) через `usbipd-win` → WSL2 |
-| `v0.55f` | Живая TCP-консоль + CRC32 USB DMA бенчмарк | **Телефон** + QEMU | **38.74 МБ/с RX / 37.64 МБ/с TX** (16 МиБ, бит-точный CRC32, `0` потерь), консоль `:2323` |
-| `v0.56`..`v0.56b` | HNBD v1 (`/dev/nbd0..1`) + APFS/Mach-O exec по TCP | **Телефон** + QEMU | Выровнен 16-байтный SP (`ESR_EC_SP_ALIGN`), смонтирован APFS и выполнен `execve` поверх USB NBD |
-| `v0.60a` | Первый полный запуск iOS 16.5 (`20F66`) по NBD до `SpringBoard` | QEMU + Телефон | Составной NBD `rootfs+cryptex-os+cryptex-app`, `identity.h` (`D22AP`), проверен `SpringBoard` в QEMU |
-| **`v0.60b`** | **Живой Lock Screen и `SpringBoard` iOS 16.5 на реальном `ruby`** | **Телефон** + QEMU | **Link-aware NBD без спама, автоподхват `usbipd` за 1 с, `VolDown`→`HOME`, живой рабочий стол iOS 16.5 с анимациями на железе!** |
+Подробная пошаговая инструкция **с нуля** (установка WSL2 Debian, `usbipd-win`, тулчейн Theos + SDK, распаковка IPSW, компиляция ядра, Mesa Panfrost v9, userland и `boot_a`) — в **[docs/BUILD_RU.md](docs/BUILD_RU.md)** (или на английском в **[docs/BUILD.md](docs/BUILD.md)**).
 
----
+Когда образ уже собран, запуск занимает 3 команды без спешки:
 
-## Быстрый старт — запуск iOS 16.5 на `ruby` (WSL2 Debian + Windows)
+```bash
+# Окно 1 (WSL2 Debian) — запустить до перезагрузки телефона
+python3 ~/hackios/ruby/tools/ruby_nbd.py --darwin --auto-net
+```
 
-Крупные базовые образы (`inputs/*.img`) хранятся вне git и проверяются по `BLOBS.sha256`. Проприетарные артефакты IPSW (`rootfs.apfs`, `cryptex-os.dmg`, `cryptex-app.dmg`, `identity.h`) извлекаются локально из `iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw` и в git не попадают. Подробная инструкция — в **[docs/BUILD.md](docs/BUILD.md)**.
+```powershell
+# Окно 2 (Windows PowerShell) — автопроброс 1209:0003 в WSL2 (~1 с)
+powershell -ExecutionPolicy Bypass -File C:\platform-tools\ruby_usb_auto.ps1
 
-```sh
+# Окно 3 (Windows PowerShell, телефон в fastboot)
+cd C:\platform-tools
+.\fastboot.exe flash boot_a .\Mu-ruby-v0.62e-darwin-splash.img
+.\fastboot.exe reboot
+```
+
+Проверка GPU и тача из WSL2 после загрузки SpringBoard:
+```bash
 cd ~/hackios/ruby
-tools/blobs.sh restore
-# Сборка образа iOS 16.5 (verbose или чистый splash с логотипом Apple):
-~/hackios/env/run.sh python -B build_v50.py --darwin
-~/hackios/env/run.sh python -B build_v50.py --darwin --apple-splash
+python3 tools/ruby_net.py cmd "sysctl kern.hakios.mali"
+python3 tools/ruby_net.py cmd "sysctl kern.hakios.mtk_touch"
+python3 tools/ruby_net.py cmd "run /redwood/bin/gl_test fill"
 ```
-
-Запустите помощники на ПК **до** перезагрузки телефона:
-
-1. **WSL2 Debian** (раздаёт составной `nbd0` + `root.apfs` на `nbd1` и сам настраивает `192.168.7.1/24`):
-   ```sh
-   python3 ~/hackios/ruby/tools/ruby_nbd.py --darwin --auto-net
-   ```
-2. **Windows PowerShell** (сам пробрасывает `VID_1209&PID_0003` в WSL2 Debian):
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File tools\ruby_usb_auto.ps1
-   ```
-3. **Прошейте только `boot_a` в fastboot и перезагрузите** (кабель не вытыкайте):
-   ```powershell
-   fastboot flash boot_a Mu-ruby-v0.60b-darwin-splash.img
-   fastboot reboot
-   ```
-
-Управление на телефоне: **Power** будит экран блокировки, удержание **Volume Down (~0.7 с)** отправляет `HOME` (разблокировка на рабочий стол), а удержание **VolUp + VolDown (1.5 с)** чисто возвращает в UEFI.
-
-> **Важно:** всегда держите под рукой проверенный бэкап стокового `boot.img` (`fastboot flash boot_a boot.img` мгновенно возвращает Android).
 
 ---
 
-## План дальше
+## Ключевые релизы
 
-1. **`v0.60c` — Тачскрин + персистентный `/private/var` + SSH:** запустить `SPI3`-тачскрин (`FocalTech FT3680` / `Goodix GT9916R`), подключить RW `var.hfs` на `/dev/nbd2` для сохранения настроек и быстрых повторных загрузок, и поднять `sshd` по USB (`192.168.7.2:22`).
-2. **Плавность UI и доводка железа:** настроить скейлинг / многопоточный блит `MiniIOMobileFramebuffer` (`fbscale`, `fb_threads`), подсветку (`DSI DCS 0x51`) и чтение заряда батареи (`MT6360`).
+| Тег | Что сделано |
+| :--- | :--- |
+| `v0.60b` | Первый запуск **iOS 16.5 SpringBoard** на реальном `ruby` по USB NBD + автоподключение `ruby_usb_auto.ps1` |
+| `v0.60c` | Персистентный `/private/var` (`var.hfs` HFS+ RW на `/dev/nbd2`) + `ruby_ctld` (`:2323`) + фикс MT6360 LDO2 |
+| `v0.60e`–`f` | **Рабочий тач `FT3680`** (Boot ROM `0xEF` → загрузка PRAM), родной 3x `1125×2436`, `ui_lite=0`, 4 потока 60fps |
+| `v0.61` | Убран сплэш Xiaomi при выключении экрана (`0xFF000000`), начальные логи → настоящее яблочко iOS 16.5, `REST=1` (413 демонов), `--reset-var` |
+| `v0.62a`–`b` | **Mali-G68 MC4**: питание/клоки (`MFG0..5`, `MFGPLL1`), 4-уровневый 48-битный MMU, IRQ GICv3 `485..487`, 3/3 self-test (`stage=6`) |
+| `v0.62c` | **IOKit-сервис `HakiosMali`** + zero-copy `IOSurface` + синхронизация D-кэша (`mali_test` 22/22 PASS) |
+| `v0.62d` | **Mesa 25.0.7 Panfrost Valhall `v9`** (`0x9204`) + `gl_test` **943/943** аппаратных OpenGL ES 3.1 задач (`0` ошибок MMU) |
+| **`v0.62e`** | **Аппаратный OpenGL ES 3.1 CoreAnimation (`backboardd`/`SpringBoard`)** + разгон `MFGPLL1` до **800 МГц** |
 
-## Ссылки и благодарности
+---
 
-- [lky005/ruby-ios-bringup](https://github.com/lky005/ruby-ios-bringup) — референс по железу MT6877 / `ruby` (кнопки, UFS, патчи USB MTU3/TPHY/QMU, Goodix GT9916R, подсветка)
-- [oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel) — ядро HakiOS XNU, userland и платформенные слои
-- [oosexgang/xnu-kernel-mtk-helio](https://github.com/oosexgang/xnu-kernel-mtk-helio) — улучшения ядра XNU и IOMFB для MediaTek
-- [oosexgang/hackios-xnu-userland](https://github.com/oosexgang/hackios-xnu-userland) — userland HakiOS (архив, перенесён в `hakios-xnu-kernel`)
-- [oosexgang/hakios-mt6768](https://github.com/oosexgang/hakios-mt6768) — референсный порт для MediaTek
-- [oosexgang/hakios-uefi](https://github.com/oosexgang/hakios-uefi) и [UniXNU/UniXNU](https://github.com/UniXNU/UniXNU) — референсы UEFI и загрузки XNU
+## Документация
+
+- [docs/BUILD_RU.md](docs/BUILD_RU.md) — **Полная инструкция сборки и запуска с нуля (RU)**
+- [docs/BUILD.md](docs/BUILD.md) — **Full from-scratch build & run guide (EN)**
+- [docs/HARDWARE.md](docs/HARDWARE.md) — Проверенная карта железа и регистров MT6877 (`ruby`)
+- [docs/history/IMPLEMENTATION_STATUS.md](docs/history/IMPLEMENTATION_STATUS.md) — История разработки с `v0.32b`
+
+## Благодарности
+
+- База XNU/Darwin и Panfrost/DRM: [`oosexgang/hakios-xnu-kernel`](https://github.com/oosexgang/hakios-xnu-kernel) и [`oosexgang/xnu-kernel-mtk-helio`](https://github.com/oosexgang/xnu-kernel-mtk-helio)
+- Документация железа `ruby`: [`lky005/ruby-ios-bringup`](https://github.com/lky005/ruby-ios-bringup)
+- UEFI-платформа: Project Mu / Mu-Silicium
