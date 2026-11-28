@@ -385,6 +385,15 @@ index 7197573..a2442e4 100644
 +driver NBD
 +	file    bsd/dev/hakios.nbd.c
 +	help    HakiOS Network Block Device (/dev/nbd0..1) over TCP/USB ECM (nbd=1)
+diff --git a/prebuilt/userland/init b/prebuilt/userland/init
+index e81a1da..fac9a20 100755
+Binary files a/prebuilt/userland/init and b/prebuilt/userland/init differ
+diff --git a/prebuilt/userland/libhakios.sb.dylib b/prebuilt/userland/libhakios.sb.dylib
+index bdd9a9b..319adb9 100755
+Binary files a/prebuilt/userland/libhakios.sb.dylib and b/prebuilt/userland/libhakios.sb.dylib differ
+diff --git a/prebuilt/userland/stage0 b/prebuilt/userland/stage0
+index c733564..5176bbd 100755
+Binary files a/prebuilt/userland/stage0 and b/prebuilt/userland/stage0 differ
 diff --git a/tools/apfs/mkapfs.py b/tools/apfs/mkapfs.py
 index 2628f4a..b60f769 100755
 --- a/tools/apfs/mkapfs.py
@@ -537,7 +546,7 @@ index b79c641..f52ccba 100644
     # for libdrm (src/hakios-drm, put there by Darwin on redwood's tools/mk-mesa.sh; its one
     # source file is built with freedreno's drm layer, src/freedreno/drm).
 diff --git a/userland/build.sh b/userland/build.sh
-index c604123..404f042 100755
+index c604123..ccece77 100755
 --- a/userland/build.sh
 +++ b/userland/build.sh
 @@ -109,7 +109,7 @@ DARWIN_JOBS=${JOBS-"
@@ -559,7 +568,24 @@ index c604123..404f042 100755
  cp com.hakios.varstore.plist root/LaunchDaemons/
  echo "Darwin on hakios: image built $(date '+%Y-%m-%d %H:%M')" > root/etc/motd
  # 300000 bytes, byte i = (i*31 + (i>>8)) & 0xff; init verifies it through read() and mmap()
-@@ -582,7 +585,7 @@ python3 ../tools/apfs/mkapfs.py -z --plain fw -o root.apfs redwood=root | tail -
+@@ -554,12 +557,16 @@ done
+ # image, in /usr/local/redwood, with a link in their place here: the small image is loaded with the kernel, in the
+ # 64 MB the loader takes for both (with them it grew from 6.6 to 26 MB).
+ rm -rf big
++# In FLASHBOOT=1 mode root.apfs is mounted from flash/NBD alongside stock IPSW rootfs.apfs
++# (there is no custom system.apfs with /usr/local/redwood), so keep >4 MB libs like libOSMesa inside root.apfs.
++if [ -z "$FLASHBOOT" ]; then
+ for f in $(cd root && find lib bin -type f -size +4M 2>/dev/null); do
+ 	mkdir -p big/$(dirname $f)
+ 	mv root/$f big/$f
+ 	ln -s /usr/local/redwood/$f root/$f
+ 	echo "build.sh: $f ($(stat -c %s big/$f) bytes) in the system image, /usr/local/redwood/$f"
+ done
++fi
+ [ -d big ] && SYSTEM=1          # (the links point into it: it is made again with them)
+ # the image: zlib where it saves room (a small file whole in its attribute, as Apple keeps them); fw/
+ # as it is, which the kernel's drivers use where it lies in memory (drivers/storage/hakios.image.c)
+@@ -582,7 +589,7 @@ python3 ../tools/apfs/mkapfs.py -z --plain fw -o root.apfs redwood=root | tail -
  # CRYPTEXES=flash: the boot volume alone (20 MB) -- the cryptexes are Apple's images as they are on the
  # flash, in darwin right after the Darwin volume (../tools/darwin-write.py put them there), and init mounts
  # them from there, the same containers 1 and 2 of the root's own device.
@@ -568,7 +594,7 @@ index c604123..404f042 100755
  	rm -rf flashboot flashboot.os
  	mkdir -p flashboot/sbin flashboot/redwood flashboot/dev flashboot/flash flashboot/Cryptexes/OS flashboot/Cryptexes/App
  	cp obj/stage0 flashboot/sbin/launchd
-@@ -614,7 +617,13 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
+@@ -614,7 +621,13 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
  	# the package manager's prefix, when tools/mk-jb.sh has fetched one: /jb of the boot volume, which is
  	# /private/preboot/jb once the Darwin volume is the root -- the volume where a rootless jailbreak keeps its
  	# Procursus on an iPhone as well; init grafts it onto /var/jb (src/init.c, mount_writable)
@@ -583,7 +609,7 @@ index c604123..404f042 100755
  		cp -a ../jb/root/var/jb flashboot/jb
  		mkdir -p flashboot/jb-rw        # where init mounts the prefix's writable copy (src/init.c)
  		# and what Sileo runs from /bin, for init to put over the Darwin volume's /bin (see the system image below)
-@@ -624,7 +633,7 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
+@@ -624,7 +637,7 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
  		done
  		echo "  the package manager's prefix: $(du -sh flashboot/jb | cut -f1) as /jb of the boot volume"
  	fi
