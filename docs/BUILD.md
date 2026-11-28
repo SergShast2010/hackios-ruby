@@ -151,6 +151,8 @@ python3 tools/hakios-config.py defconfig ruby
 make kernel -j$(nproc)
 ```
 
+> If linking fails with `ld: library not found for -lfirehose_kernel` (which means `./xnu-deps/setup.sh` previously stopped before stage 2), run `./xnu-deps/setup.sh --stage2` and retry `make kernel -j$(nproc)`.
+
 Output: `~/hackios/hakios-xnu-kernel/hakios-kernel` (~15 MB Mach-O).
 
 ### 5.2 Build Mesa 25.0.7 Panfrost (Valhall `v9` / Mali-G68 `0x9204`)
