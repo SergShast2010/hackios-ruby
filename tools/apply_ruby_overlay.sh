@@ -64,11 +64,14 @@ if [ -d "$XNU_SRC" ]; then
     cp "$CFG/drivers/MiniIOSurface.cpp" "$XNU_SRC/iokit/Kernel/MiniIOSurface.cpp"
 
     if ! grep -q "kern.hakios_boot_splash" "$XNU_SRC/iokit/Kernel/MiniIOMobileFramebuffer.cpp"; then
-        (cd "$XNU_SRC" && patch -p1 < "$CFG/xnu-v0.61-fb-splash.patch")
+        (cd "$XNU_SRC" && patch -p1 --batch --forward < "$CFG/xnu-v0.61-fb-splash.patch")
     fi
-    if ! grep -q "ruby v0.54d" "$XNU_SRC/osfmk/arm64/cpu.c" 2>/dev/null; then
-        (cd "$XNU_SRC" && patch -p1 --forward < "$CFG/xnu-v0.54d-fixes.patch" || true)
+    if ! grep -q "virtual_space_start += alloc_size;" "$XNU_SRC/osfmk/arm/io_map.c"         || ! grep -q "FEAT_CCIDX" "$XNU_SRC/osfmk/arm64/caches_asm.s"; then
+        (cd "$XNU_SRC" && patch -p1 --batch --forward < "$CFG/xnu-v0.54d-fixes.patch" || true)
     fi
+    grep -q "kern.hakios_boot_splash" "$XNU_SRC/iokit/Kernel/MiniIOMobileFramebuffer.cpp"         || { echo "ERROR: MiniIOMobileFramebuffer.cpp splash patch missing!" >&2; exit 1; }
+    grep -q "virtual_space_start += alloc_size;" "$XNU_SRC/osfmk/arm/io_map.c"         || { echo "ERROR: io_map.c 16K overlap fix missing!" >&2; exit 1; }
+    grep -q "FEAT_CCIDX" "$XNU_SRC/osfmk/arm64/caches_asm.s"         || { echo "ERROR: caches_asm.s FEAT_CCIDX fix missing!" >&2; exit 1; }
 else
     echo "[ruby-overlay] Note: $XNU_SRC does not exist yet."
     echo "  Run '(cd $K && xnu/apply.sh)' first, then re-run:"

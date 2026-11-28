@@ -1,5 +1,5 @@
---- /home/sergsh/hackios/hakios-xnu-kernel/./xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp	2026-11-21 12:47:05.081864151 +0300
-+++ /home/sergsh/hackios/hakios-xnu-kernel/xnu-src/xnu-8796.121.2/iokit/Kernel/MiniIOMobileFramebuffer.cpp	2026-11-27 16:25:57.907368191 +0300
+--- a/iokit/Kernel/MiniIOMobileFramebuffer.cpp
++++ b/iokit/Kernel/MiniIOMobileFramebuffer.cpp
 @@ -839,8 +839,12 @@
  		}
  		to = (uint32_t *) (fBase + (size_t) y * fRowBytes);
