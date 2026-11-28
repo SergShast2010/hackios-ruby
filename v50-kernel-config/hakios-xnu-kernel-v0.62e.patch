@@ -385,15 +385,6 @@ index 7197573..a2442e4 100644
 +driver NBD
 +	file    bsd/dev/hakios.nbd.c
 +	help    HakiOS Network Block Device (/dev/nbd0..1) over TCP/USB ECM (nbd=1)
-diff --git a/prebuilt/userland/init b/prebuilt/userland/init
-index e81a1da..fac9a20 100755
-Binary files a/prebuilt/userland/init and b/prebuilt/userland/init differ
-diff --git a/prebuilt/userland/libhakios.sb.dylib b/prebuilt/userland/libhakios.sb.dylib
-index bdd9a9b..319adb9 100755
-Binary files a/prebuilt/userland/libhakios.sb.dylib and b/prebuilt/userland/libhakios.sb.dylib differ
-diff --git a/prebuilt/userland/stage0 b/prebuilt/userland/stage0
-index c733564..5176bbd 100755
-Binary files a/prebuilt/userland/stage0 and b/prebuilt/userland/stage0 differ
 diff --git a/tools/apfs/mkapfs.py b/tools/apfs/mkapfs.py
 index 2628f4a..b60f769 100755
 --- a/tools/apfs/mkapfs.py

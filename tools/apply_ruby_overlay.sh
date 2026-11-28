@@ -25,9 +25,16 @@ fi
 
 if [ "$XNU_SRC_ONLY" -eq 0 ]; then
     echo "[ruby-overlay] Applying cumulative patch to $K ..."
-    (cd "$K" && git apply --check "$CFG/hakios-xnu-kernel-v0.62e.patch" 2>/dev/null \
-        && git apply "$CFG/hakios-xnu-kernel-v0.62e.patch" \
-        || echo "[ruby-overlay] Patch already applied or tree modified; continuing with file copies")
+    if (cd "$K" && git apply --check "$CFG/hakios-xnu-kernel-v0.62e.patch" 2>/dev/null); then
+        (cd "$K" && git apply "$CFG/hakios-xnu-kernel-v0.62e.patch")
+        echo "[ruby-overlay] Cumulative patch applied cleanly."
+    elif (cd "$K" && git apply --reverse --check "$CFG/hakios-xnu-kernel-v0.62e.patch" 2>/dev/null); then
+        echo "[ruby-overlay] Cumulative patch already applied."
+    else
+        echo "ERROR: hakios-xnu-kernel-v0.62e.patch failed to apply cleanly to $K!" >&2
+        (cd "$K" && git apply --check "$CFG/hakios-xnu-kernel-v0.62e.patch") || true
+        exit 1
+    fi
 
     echo "[ruby-overlay] Installing ruby device config ..."
     mkdir -p "$K/devices/ruby/configs"
