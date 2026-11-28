@@ -48,7 +48,7 @@ sudo apt install -y \
   libssl-dev libxml2-dev zlib1g-dev liblzma-dev libtinfo6 iproute2 usbutils
 
 # UEFI/Tiano-компрессор для build_v50.py (package_image.py)
-pip3 install --user --break-system-packages eficompressor
+pip3 install --user --break-system-packages eficompressor lzfse
 ```
 
 Установи **тулчейн Theos для Linux** (`ld64`, `ldid`, `cctools`) и **`iPhoneOS16.5.sdk`** в `~/theos`:
@@ -106,26 +106,30 @@ cd ~/hackios/hakios-xnu-kernel
 Укажи путь к скачанному IPSW (например, `/mnt/c/Users/<имя>/Downloads/...`), сверь SHA-256 и извлеки только нужные для NBD файлы (без лишнего `system.apfs`):
 
 ```bash
-IPSW=/path/to/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw
-sha256sum "$IPSW"
+# В WSL диски Windows всегда пишутся через /mnt/c/... с прямыми слешами /
+IPSW="/mnt/c/Users/<имя>/Downloads/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
+sha256sum "$IPSW"   # ~30-60 сек через /mnt/c
 # Должно совпасть: c1091c401f67e3aa7cdfeb2cc19e6c79be3c957aae4e097a019e9ccea07d52f2
 
 cd ~/hackios/hakios-xnu-kernel
 mkdir -p sysimage
 
 # 1. Apple DeviceTree -> генерация xnuloader/identity.h (D22AP / iPhone10,3)
-python3 sysimage/ipsw-member.py "$IPSW" Firmware/all_flash/DeviceTree.d22ap.im4p \
-  -o sysimage/DeviceTree.d22ap.im4p
+python3 sysimage/ipsw-member.py "$IPSW" Firmware/all_flash/DeviceTree.d22ap.im4p sysimage/DeviceTree.d22ap.im4p
 ./xnuloader/mkidentity.sh sysimage/DeviceTree.d22ap.im4p > xnuloader/identity.h
 
 # 2. Сырые APFS cryptex-образы OS и App (отдаются напрямую через ruby_nbd.py)
-python3 sysimage/ipsw-member.py "$IPSW" 096-04666-078.dmg -o sysimage/cryptex-os.dmg
-python3 sysimage/ipsw-member.py "$IPSW" 096-03536-083.dmg -o sysimage/cryptex-app.dmg
+python3 sysimage/ipsw-member.py "$IPSW" 096-04666-078.dmg sysimage/cryptex-os.dmg
+python3 sysimage/ipsw-member.py "$IPSW" 096-03536-083.dmg sysimage/cryptex-app.dmg
+7z x -y -osysimage/cryptex-app sysimage/cryptex-app.dmg > sysimage/extract-cryptex-app.log 2>&1 || true
 
-# 3. rootfs DMG -> rootfs.slt + var.skel + raw rootfs.apfs (5.24 ГиБ), затем удаляем временный DMG
-python3 sysimage/ipsw-member.py "$IPSW" 096-04088-077.dmg -o sysimage/rootfs.dmg
+# 3. rootfs DMG -> rootfs.slt + var.skel + plist-ы LaunchDaemons/xpc (~3.8 МБ для build.sh) + raw rootfs.apfs (5.24 ГиБ)
+python3 sysimage/ipsw-member.py "$IPSW" 096-04088-077.dmg sysimage/rootfs.dmg
 7z l -slt sysimage/rootfs.dmg > sysimage/rootfs.slt
-python3 userland/tools/mkvarskel.py sysimage/rootfs.slt -o sysimage/var.skel
+python3 sysimage/mkvarskel.py sysimage/rootfs.slt > sysimage/var.skel
+mkdir -p sysimage/rootfs/usr/lib
+7z x -y -osysimage/rootfs sysimage/rootfs.dmg \
+  System/Library/LaunchDaemons System/Library/LaunchAngels System/Library/xpc > sysimage/extract-plists.log
 python3 tools/apfs/dmg.py extract sysimage/rootfs.dmg sysimage/rootfs.apfs --apfs
 rm -f sysimage/rootfs.dmg
 
