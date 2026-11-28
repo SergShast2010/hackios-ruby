@@ -7,6 +7,7 @@ ebsprobe/*.elf
 ebsprobe/*.map
 # large binaries: kept in ../blobs, listed in BLOBS.sha256 (tools/blobs.sh restore)
 *.img
+!inputs/Mu-ruby-v0.32b-appsync.img
 *.uefi
 *.gz
 ebsprobe/native_patches.h

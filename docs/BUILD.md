@@ -97,9 +97,7 @@ cd ~/hackios/hakios-xnu-kernel
 
 ### UEFI Packaging Base (`inputs/Mu-ruby-v0.32b-appsync.img`)
 
-`build_v50.py` repacks the UEFI/Android `boot.img` shell using `inputs/Mu-ruby-v0.32b-appsync.img` (Mu-Silicium UEFI container).
-- If you already have `inputs/` or a release archive (`BLOBS.sha256`), restore it via `./tools/blobs.sh restore`.
-- Otherwise, see the `BLOBS.sha256` manifest or build the Mu-Silicium UEFI payload for `ruby` once and place it at `~/hackios/ruby/inputs/Mu-ruby-v0.32b-appsync.img`.
+`build_v50.py` repacks the UEFI/Android `boot.img` shell using `inputs/Mu-ruby-v0.32b-appsync.img` (6.6 MB Mu-Silicium UEFI container, no Apple files). It is already tracked in this repository, so no manual download or copy is needed.
 
 ---
 

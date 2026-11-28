@@ -97,7 +97,7 @@ cd ~/hackios/hakios-xnu-kernel
 
 ### Базовый контейнер UEFI (`inputs/Mu-ruby-v0.32b-appsync.img`)
 
-Скрипт `build_v50.py` упаковывает наш UEFI-загрузчик и ядро поверх базового контейнера Mu-Silicium (`inputs/Mu-ruby-v0.32b-appsync.img`, SHA-256 в `BLOBS.sha256`). В git он не хранится (`.gitignore`), поэтому на новом ПК скопируй его в `~/hackios/ruby/inputs/Mu-ruby-v0.32b-appsync.img` (или положи в `~/hackios/blobs/` и выполни `./tools/blobs.sh restore`).
+Скрипт `build_v50.py` упаковывает наш UEFI-загрузчик и ядро поверх базового контейнера Mu-Silicium (`inputs/Mu-ruby-v0.32b-appsync.img`, 6.6 МБ, без файлов Apple). Файл уже включён в репозиторий — дополнительно скачивать или копировать ничего не нужно.
 
 ---
 
