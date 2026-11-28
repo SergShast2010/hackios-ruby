@@ -45,7 +45,7 @@ sudo apt install -y \
   clang lld llvm llvm-dev bison flex m4 perl pkg-config \
   autoconf automake libtool p7zip-full xz-utils unzip \
   python3 python3-dev python3-pip python3-venv python3-mako python3-yaml python3-packaging \
-  libssl-dev libxml2-dev zlib1g-dev liblzma-dev libtinfo6 iproute2 usbutils
+  uuid-dev libssl-dev libxml2-dev zlib1g-dev liblzma-dev libtinfo6 iproute2 usbutils
 
 # UEFI/Tiano compressor required by build_v50.py (package_image.py)
 pip3 install --user --break-system-packages eficompressor lzfse
