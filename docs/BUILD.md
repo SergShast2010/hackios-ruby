@@ -168,7 +168,7 @@ This downloads `mesa-25.0.7.tar.xz` (SHA-256 verified), applies `panfrost-darwin
 
 ```bash
 cd ~/hackios/hakios-xnu-kernel/userland
-FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 ./build.sh
+FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 RC_JOBS=rc.jobs.ruby ./build.sh
 ```
 
 What this builds:
@@ -265,6 +265,6 @@ usbipd bind --busid 1-8         # Persisted across reboots; admin is not needed 
 | Kernel driver (`hakios.mtk_*.c`, `hakios.mali.cpp`, `MiniIO*.cpp`) | `make kernel -j$(nproc)` → `build_v50.py --darwin --apple-splash` | **Yes** |
 | Bootloader / `boot-args` (`ebsprobe/v50_loader.c`) | `build_v50.py --darwin --apple-splash` | **Yes** |
 | Mesa Panfrost (`tools/mesa/*`) | `DRIVERS="softpipe,panfrost" ./tools/mk-mesa.sh` → rebuild `root.apfs` | **No** (restart `ruby_nbd.py`) |
-| Userland (`init`, `libhakios*.dylib`, `ruby_ctld`, `rc.jobs`) | `FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 ./build.sh` | **No** (restart `ruby_nbd.py`) |
+| Userland (`init`, `libhakios*.dylib`, `ruby_ctld`, `rc.jobs`) | `FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 RC_JOBS=rc.jobs.ruby ./build.sh` | **No** (restart `ruby_nbd.py`) |
 
 > **Tip:** Avoid toggling **Bold Text** or **Display Zoom** in iOS Settings — both trigger a font-cache respring that crashes SpringBoard under HakiOS. If triggered, recover in 10 seconds with `--reset-var`.

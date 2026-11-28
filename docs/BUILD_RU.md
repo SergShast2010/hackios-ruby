@@ -168,7 +168,7 @@ DRIVERS="softpipe,panfrost" ./tools/mk-mesa.sh
 
 ```bash
 cd ~/hackios/hakios-xnu-kernel/userland
-FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 ./build.sh
+FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 RC_JOBS=rc.jobs.ruby ./build.sh
 ```
 
 На выходе два образа:
@@ -265,4 +265,4 @@ usbipd bind --busid 1-8         # Сохраняется навсегда; да�
 | Драйвер ядра (`hakios.mtk_*.c`, `hakios.mali.cpp`, `MiniIO*.cpp`) | `make kernel -j$(nproc)` → `build_v50.py --darwin --apple-splash` | **Да** |
 | Загрузчик / `boot-args` (`ebsprobe/v50_loader.c`) | `build_v50.py --darwin --apple-splash` | **Да** |
 | Mesa Panfrost (`tools/mesa/*`) | `DRIVERS="softpipe,panfrost" ./tools/mk-mesa.sh` → пересобрать `root.apfs` | **Нет** (перезапустить `ruby_nbd.py`) |
-| Userland (`init`, `libhakios*.dylib`, `ruby_ctld`, `rc.jobs`) | `FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 ./build.sh` | **Нет** (перезапустить `ruby_nbd.py`) |
+| Userland (`init`, `libhakios*.dylib`, `ruby_ctld`, `rc.jobs`) | `FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 RC_JOBS=rc.jobs.ruby ./build.sh` | **Нет** (перезапустить `ruby_nbd.py`) |

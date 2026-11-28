@@ -546,7 +546,7 @@ index b79c641..f52ccba 100644
     # for libdrm (src/hakios-drm, put there by Darwin on redwood's tools/mk-mesa.sh; its one
     # source file is built with freedreno's drm layer, src/freedreno/drm).
 diff --git a/userland/build.sh b/userland/build.sh
-index c604123..ccece77 100755
+index c604123..ac7278c 100755
 --- a/userland/build.sh
 +++ b/userland/build.sh
 @@ -109,7 +109,7 @@ DARWIN_JOBS=${JOBS-"
@@ -568,7 +568,25 @@ index c604123..ccece77 100755
  cp com.hakios.varstore.plist root/LaunchDaemons/
  echo "Darwin on hakios: image built $(date '+%Y-%m-%d %H:%M')" > root/etc/motd
  # 300000 bytes, byte i = (i*31 + (i>>8)) & 0xff; init verifies it through read() and mmap()
-@@ -554,12 +557,16 @@ done
+@@ -198,6 +201,8 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+ 		$DYN -framework CoreFoundation -o obj/svc_test src/svc_test.c
+ 		$DYN -Wno-four-char-constants -framework CoreFoundation -framework IOSurface -o obj/surf_test src/surf_test.c
+ 		$DYN -o obj/rwtouch src/rwtouch.c
++		[ -f src/ruby_ctld.c ] && $DYN -o obj/ruby_ctld src/ruby_ctld.c
++		[ -f src/mali_test.c ] && $DYN -Wno-four-char-constants -framework CoreFoundation -framework IOKit -framework IOSurface -o obj/mali_test src/mali_test.c
+ 		$DYN -framework CoreFoundation -framework AudioToolbox -framework AVFoundation -lobjc -o obj/sound_test src/sound_test.c
+ 		$DYN -framework CoreFoundation -lMobileGestalt -o obj/mg_test src/mg_test.c
+ 		$DYN -framework CoreFoundation -framework AVFoundation -lobjc -o obj/torch_test src/torch_test.c
+@@ -345,6 +350,8 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+ 		fi
+ 	fi
+ 	cp obj/hello_dyn obj/svc_test obj/surf_test obj/rwtouch obj/mg_test root/bin/
++	[ -f obj/ruby_ctld ] && cp obj/ruby_ctld root/bin/
++	[ -f obj/mali_test ] && cp obj/mali_test root/bin/
+ 	[ -f obj/cpu_test ] && cp obj/cpu_test root/bin/        # (a prebuilt/ from before this program has none)
+ 	[ -f obj/cputop ] && cp obj/cputop root/bin/
+ 	[ -f obj/cow_test ] && cp obj/cow_test root/bin/
+@@ -554,12 +561,16 @@ done
  # image, in /usr/local/redwood, with a link in their place here: the small image is loaded with the kernel, in the
  # 64 MB the loader takes for both (with them it grew from 6.6 to 26 MB).
  rm -rf big
@@ -585,7 +603,7 @@ index c604123..ccece77 100755
  [ -d big ] && SYSTEM=1          # (the links point into it: it is made again with them)
  # the image: zlib where it saves room (a small file whole in its attribute, as Apple keeps them); fw/
  # as it is, which the kernel's drivers use where it lies in memory (drivers/storage/hakios.image.c)
-@@ -582,7 +589,7 @@ python3 ../tools/apfs/mkapfs.py -z --plain fw -o root.apfs redwood=root | tail -
+@@ -582,7 +593,7 @@ python3 ../tools/apfs/mkapfs.py -z --plain fw -o root.apfs redwood=root | tail -
  # CRYPTEXES=flash: the boot volume alone (20 MB) -- the cryptexes are Apple's images as they are on the
  # flash, in darwin right after the Darwin volume (../tools/darwin-write.py put them there), and init mounts
  # them from there, the same containers 1 and 2 of the root's own device.
@@ -594,7 +612,7 @@ index c604123..ccece77 100755
  	rm -rf flashboot flashboot.os
  	mkdir -p flashboot/sbin flashboot/redwood flashboot/dev flashboot/flash flashboot/Cryptexes/OS flashboot/Cryptexes/App
  	cp obj/stage0 flashboot/sbin/launchd
-@@ -614,7 +621,13 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
+@@ -614,7 +625,13 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
  	# the package manager's prefix, when tools/mk-jb.sh has fetched one: /jb of the boot volume, which is
  	# /private/preboot/jb once the Darwin volume is the root -- the volume where a rootless jailbreak keeps its
  	# Procursus on an iPhone as well; init grafts it onto /var/jb (src/init.c, mount_writable)
@@ -609,7 +627,7 @@ index c604123..ccece77 100755
  		cp -a ../jb/root/var/jb flashboot/jb
  		mkdir -p flashboot/jb-rw        # where init mounts the prefix's writable copy (src/init.c)
  		# and what Sileo runs from /bin, for init to put over the Darwin volume's /bin (see the system image below)
-@@ -624,7 +637,7 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
+@@ -624,7 +641,7 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
  		done
  		echo "  the package manager's prefix: $(du -sh flashboot/jb | cut -f1) as /jb of the boot volume"
  	fi
