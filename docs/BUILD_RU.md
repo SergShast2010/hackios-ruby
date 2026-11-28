@@ -168,7 +168,7 @@ DRIVERS="softpipe,panfrost" ./tools/mk-mesa.sh
 
 ```bash
 cd ~/hackios/hakios-xnu-kernel/userland
-FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 PREBUILT=0 ./build.sh
+FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 ./build.sh
 ```
 
 На выходе два образа:

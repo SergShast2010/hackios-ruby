@@ -168,7 +168,7 @@ This downloads `mesa-25.0.7.tar.xz` (SHA-256 verified), applies `panfrost-darwin
 
 ```bash
 cd ~/hackios/hakios-xnu-kernel/userland
-FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 PREBUILT=0 ./build.sh
+FLASHBOOT=1 CRYPTEXES=flash REST=1 QUIET=1 GL=1 ./build.sh
 ```
 
 What this builds:
