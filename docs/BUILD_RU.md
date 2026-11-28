@@ -42,7 +42,7 @@ winget install --exact dorssel.usbipd-win
 sudo apt update
 sudo apt install -y \
   build-essential git curl wget ca-certificates make cmake ninja-build meson \
-  clang lld llvm llvm-dev bison flex m4 perl pkg-config \
+  clang lld llvm llvm-dev gawk bison flex m4 perl pkg-config \
   autoconf automake libtool p7zip-full xz-utils unzip \
   python3 python3-dev python3-pip python3-venv python3-mako python3-yaml python3-packaging \
   uuid-dev libssl-dev libxml2-dev zlib1g-dev liblzma-dev libtinfo6 iproute2 usbutils
