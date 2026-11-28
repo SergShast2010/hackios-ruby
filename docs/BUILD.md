@@ -41,38 +41,42 @@ Open the **Debian (WSL2)** terminal and install the build tools:
 ```bash
 sudo apt update
 sudo apt install -y \
-  git curl wget ca-certificates make cmake ninja-build meson \
+  build-essential git curl wget ca-certificates make cmake ninja-build meson \
   clang lld llvm llvm-dev bison flex m4 perl pkg-config \
   autoconf automake libtool p7zip-full xz-utils unzip \
-  python3 python3-pip python3-venv python3-mako python3-yaml python3-packaging \
-  libssl-dev libxml2-dev zlib1g-dev liblzma-dev iproute2 usbutils
+  python3 python3-dev python3-pip python3-venv python3-mako python3-yaml python3-packaging \
+  libssl-dev libxml2-dev zlib1g-dev liblzma-dev libtinfo6 iproute2 usbutils
+
+# UEFI/Tiano compressor required by build_v50.py (package_image.py)
+pip3 install --user --break-system-packages eficompressor
 ```
 
 Install the **Theos Linux iPhone toolchain** (`ld64`, `ldid`, `cctools`) and **`iPhoneOS16.5.sdk`** into `~/theos`:
 
 ```bash
-mkdir -p ~/theos/toolchain/linux ~/theos/sdks
+mkdir -p ~/theos/toolchain ~/theos/sdks
 
-# 1. Prebuilt Linux -> Darwin toolchain (provides ld64, ldid, lipo, etc.)
-curl -L https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain.tar.xz \
-  | tar -xJ -C ~/theos/toolchain/linux
+# 1. Prebuilt Linux -> Darwin toolchain (archive already contains linux/iphone/)
+curl -fL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-$(uname -m).tar.xz" \
+  | tar -xJ -C ~/theos/toolchain
 
-# 2. iPhoneOS 16.5 SDK (needed by XNU host tools, userland, and Mesa)
-curl -L https://github.com/theos/sdks/archive/refs/heads/master.tar.gz -o /tmp/theos-sdks.tar.gz
-tar -xzf /tmp/theos-sdks.tar.gz --wildcards "sdks-master/iPhoneOS16.5.sdk/*" -C /tmp
-mv /tmp/sdks-master/iPhoneOS16.5.sdk ~/theos/sdks/
-rm -rf /tmp/theos-sdks.tar.gz /tmp/sdks-master
+# 2. iPhoneOS 16.5 SDK (sparse-checkout fetches only iPhoneOS16.5.sdk)
+rm -rf /tmp/theos-sdks
+git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/theos-sdks
+git -C /tmp/theos-sdks sparse-checkout set iPhoneOS16.5.sdk
+mv /tmp/theos-sdks/iPhoneOS16.5.sdk ~/theos/sdks/
+rm -rf /tmp/theos-sdks
+
+# Verify both are in place
+ls -d ~/theos/toolchain/linux/iphone/bin/ld ~/theos/toolchain/linux/iphone/bin/ldid ~/theos/sdks/iPhoneOS16.5.sdk/usr/include
 ```
-
-*(If your toolchain archive unpacks to a folder other than `~/theos/toolchain/linux/iphone`, rename/symlink it so `~/theos/toolchain/linux/iphone/bin/ld64` exists.)*
 
 ---
 
 ## 3. Clone Repositories & Apply `ruby` Overlay
 
 ```bash
-mkdir -p ~/hackios
-cd ~/hackios
+mkdir -p ~/hackios && cd ~/hackios
 
 # 1. Upstream HakiOS XNU kernel pinned to the tested base commit
 git clone https://github.com/oosexgang/hakios-xnu-kernel.git

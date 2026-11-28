@@ -41,38 +41,42 @@ winget install --exact dorssel.usbipd-win
 ```bash
 sudo apt update
 sudo apt install -y \
-  git curl wget ca-certificates make cmake ninja-build meson \
+  build-essential git curl wget ca-certificates make cmake ninja-build meson \
   clang lld llvm llvm-dev bison flex m4 perl pkg-config \
   autoconf automake libtool p7zip-full xz-utils unzip \
-  python3 python3-pip python3-venv python3-mako python3-yaml python3-packaging \
-  libssl-dev libxml2-dev zlib1g-dev liblzma-dev iproute2 usbutils
+  python3 python3-dev python3-pip python3-venv python3-mako python3-yaml python3-packaging \
+  libssl-dev libxml2-dev zlib1g-dev liblzma-dev libtinfo6 iproute2 usbutils
+
+# UEFI/Tiano-компрессор для build_v50.py (package_image.py)
+pip3 install --user --break-system-packages eficompressor
 ```
 
 Установи **тулчейн Theos для Linux** (`ld64`, `ldid`, `cctools`) и **`iPhoneOS16.5.sdk`** в `~/theos`:
 
 ```bash
-mkdir -p ~/theos/toolchain/linux ~/theos/sdks
+mkdir -p ~/theos/toolchain ~/theos/sdks
 
-# 1. Кросс-линкер и утилиты Mach-O для Linux
-curl -L https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain.tar.xz \
-  | tar -xJ -C ~/theos/toolchain/linux
+# 1. Кросс-линкер и утилиты Mach-O для Linux (внутри архива уже лежит linux/iphone/)
+curl -fL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-$(uname -m).tar.xz" \
+  | tar -xJ -C ~/theos/toolchain
 
-# 2. SDK iOS 16.5 (нужен для XNU, userland и Mesa)
-curl -L https://github.com/theos/sdks/archive/refs/heads/master.tar.gz -o /tmp/theos-sdks.tar.gz
-tar -xzf /tmp/theos-sdks.tar.gz --wildcards "sdks-master/iPhoneOS16.5.sdk/*" -C /tmp
-mv /tmp/sdks-master/iPhoneOS16.5.sdk ~/theos/sdks/
-rm -rf /tmp/theos-sdks.tar.gz /tmp/sdks-master
+# 2. SDK iOS 16.5 (sparse-checkout скачает только iPhoneOS16.5.sdk, без старых SDK)
+rm -rf /tmp/theos-sdks
+git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/theos-sdks
+git -C /tmp/theos-sdks sparse-checkout set iPhoneOS16.5.sdk
+mv /tmp/theos-sdks/iPhoneOS16.5.sdk ~/theos/sdks/
+rm -rf /tmp/theos-sdks
+
+# Проверка, что оба на месте (должны вывести пути без ошибок)
+ls -d ~/theos/toolchain/linux/iphone/bin/ld ~/theos/toolchain/linux/iphone/bin/ldid ~/theos/sdks/iPhoneOS16.5.sdk/usr/include
 ```
-
-*(Убедись, что появился файл `~/theos/toolchain/linux/iphone/bin/ld64` — если архив распаковался под другим именем каталога, переименуй его в `iphone`.)*
 
 ---
 
 ## 3. Клонирование репозиториев и применение патчей `ruby`
 
 ```bash
-mkdir -p ~/hackios
-cd ~/hackios
+mkdir -p ~/hackios && cd ~/hackios
 
 # 1. Базовое ядро HakiOS на проверенном коммите
 git clone https://github.com/oosexgang/hakios-xnu-kernel.git
@@ -93,7 +97,7 @@ cd ~/hackios/hakios-xnu-kernel
 
 ### Базовый контейнер UEFI (`inputs/Mu-ruby-v0.32b-appsync.img`)
 
-Скрипт `build_v50.py` упаковывает наш UEFI-загрузчик и ядро поверх контейнера Mu-Silicium (`inputs/Mu-ruby-v0.32b-appsync.img`). Если у тебя уже есть архив блобов из релиза (`BLOBS.sha256`), восстанови его командой `./tools/blobs.sh restore`.
+Скрипт `build_v50.py` упаковывает наш UEFI-загрузчик и ядро поверх базового контейнера Mu-Silicium (`inputs/Mu-ruby-v0.32b-appsync.img`, SHA-256 в `BLOBS.sha256`). В git он не хранится (`.gitignore`), поэтому на новом ПК скопируй его в `~/hackios/ruby/inputs/Mu-ruby-v0.32b-appsync.img` (или положи в `~/hackios/blobs/` и выполни `./tools/blobs.sh restore`).
 
 ---
 
