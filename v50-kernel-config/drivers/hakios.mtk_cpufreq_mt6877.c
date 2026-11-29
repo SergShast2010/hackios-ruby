@@ -64,12 +64,12 @@ SYSCTL_DECL(_kern_hakios);
 #define PMIF_FSM_IDLE           0u
 #define PMIF_FSM_WFVLDCLR       6u
 
-/* MT6359P (via PWRAP) registers */
+/* MT6359P (via PWRAP) registers — verified against include/linux/mfd/mt6359p/registers.h */
 #define MT6359_HWCID            0x0008u
-#define MT6359_VSRAM_PROC1_ELR  0x1B40u  /* [6:0] Big SRAM target */
-#define MT6359_VSRAM_PROC2_ELR  0x1B42u  /* [6:0] Little+CCI SRAM target */
-#define MT6359_VSRAM_PROC1_DA   0x1E8Eu  /* [14:8] DA_VSRAM_PROC1_VOSEL */
-#define MT6359_VSRAM_PROC2_DA   0x1EACu  /* [14:8] DA_VSRAM_PROC2_VOSEL */
+#define MT6359_VSRAM_PROC1_ELR  0x1B44u  /* MT6359_LDO_VSRAM_PROC1_ELR [6:0] Big SRAM target */
+#define MT6359_VSRAM_PROC2_ELR  0x1B46u  /* MT6359_LDO_VSRAM_PROC2_ELR [6:0] Little+CCI SRAM target */
+#define MT6359_VSRAM_PROC1_DA   0x1E90u  /* MT6359_LDO_VSRAM_PROC1_VOSEL1 [14:8] DA_VSRAM_PROC1_VOSEL */
+#define MT6359_VSRAM_PROC2_DA   0x1EB0u  /* MT6359_LDO_VSRAM_PROC2_VOSEL1 [14:8] DA_VSRAM_PROC2_VOSEL */
 #define MT6359_VSRAM_BASE_UV    500000u
 #define MT6359_VSRAM_STEP_UV    6250u
 
@@ -147,7 +147,8 @@ pwrap_read16(vm_offset_t base, uint16_t addr, uint16_t *out)
 	if (!pwrap_wait_fsm(base, PMIF_FSM_IDLE)) {
 		return false;
 	}
-	mmio_w32(base, PMIF_SWINF2_ACC, (uint32_t)addr);
+	/* Read command: write=0, bytecnt=1 (2 bytes -> (1<<16)), addr[15:0] */
+	mmio_w32(base, PMIF_SWINF2_ACC, (1u << 16) | (uint32_t)addr);
 	if (!pwrap_wait_fsm(base, PMIF_FSM_WFVLDCLR)) {
 		return false;
 	}
@@ -164,7 +165,8 @@ pwrap_write16(vm_offset_t base, uint16_t addr, uint16_t val)
 		return false;
 	}
 	mmio_w32(base, PMIF_SWINF2_WDATA, (uint32_t)val);
-	mmio_w32(base, PMIF_SWINF2_ACC, (1u << 29) | (uint32_t)addr);
+	/* Write command: write=1 (1<<29), bytecnt=1 (2 bytes -> (1<<16)), addr[15:0] */
+	mmio_w32(base, PMIF_SWINF2_ACC, (1u << 29) | (1u << 16) | (uint32_t)addr);
 	return pwrap_wait_fsm(base, PMIF_FSM_IDLE);
 }
 
@@ -476,9 +478,14 @@ hakios_mtk_cpufreq_init(void)
 	uint32_t ll_vproc_uv = 1000000u;
 	uint32_t ll_vsram_uv = 1100000u;
 
-	bool bl_volt_ok = raise_vsram_uv(pwrap, MT6359_VSRAM_PROC1_ELR, MT6359_VSRAM_PROC1_DA, bl_vsram_uv, &g_cpu.vsram1_a) &&
+	/* Interleave VSRAM/VPROC stepping so 100 mV <= (VSRAM - VPROC) <= 250 mV at every step */
+	bool bl_volt_ok =
+	    raise_vsram_uv(pwrap, MT6359_VSRAM_PROC1_ELR, MT6359_VSRAM_PROC1_DA, 950000u, &g_cpu.vsram1_a) &&
+	    raise_vproc_uv(spmi, MT6315_VBUCK1_ELR0, MT6315_VBUCK1_DBG0, 850000u, &g_cpu.vproc1_a) &&
+	    raise_vsram_uv(pwrap, MT6359_VSRAM_PROC1_ELR, MT6359_VSRAM_PROC1_DA, bl_vsram_uv, &g_cpu.vsram1_a) &&
 	    raise_vproc_uv(spmi, MT6315_VBUCK1_ELR0, MT6315_VBUCK1_DBG0, bl_vproc_uv, &g_cpu.vproc1_a);
-	bool ll_volt_ok = raise_vsram_uv(pwrap, MT6359_VSRAM_PROC2_ELR, MT6359_VSRAM_PROC2_DA, ll_vsram_uv, &g_cpu.vsram2_a) &&
+	bool ll_volt_ok =
+	    raise_vsram_uv(pwrap, MT6359_VSRAM_PROC2_ELR, MT6359_VSRAM_PROC2_DA, ll_vsram_uv, &g_cpu.vsram2_a) &&
 	    raise_vproc_uv(spmi, MT6315_VBUCK3_ELR4, MT6315_VBUCK3_DBG0, ll_vproc_uv, &g_cpu.vproc2_a);
 
 	/* 5. Apply cluster PLL targets only for rails whose voltage verified OK */
