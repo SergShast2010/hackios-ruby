@@ -29,6 +29,7 @@ import threading
 import time
 import zlib
 from pathlib import Path
+from typing import Optional
 
 HNBD_HELLO_MAGIC = 0x44424E48  # "HNBD"
 HNBD_REQ_MAGIC   = 0x31514552  # "REQ1"
