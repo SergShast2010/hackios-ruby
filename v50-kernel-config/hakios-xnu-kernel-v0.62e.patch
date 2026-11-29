@@ -66,7 +66,7 @@ index 85fd700..c5eab20 100644
  hakios_platform_init(void)
  {
 diff --git a/drivers/core/hakios.stubs.c b/drivers/core/hakios.stubs.c
-index ed5ca7f..b2ad71e 100644
+index ed5ca7f..f92fadf 100644
 --- a/drivers/core/hakios.stubs.c
 +++ b/drivers/core/hakios.stubs.c
 @@ -21,6 +21,7 @@
@@ -109,7 +109,7 @@ index ed5ca7f..b2ad71e 100644
  #ifndef HAKIOS_BATTERY
  void hakios_battery_init(void) {}
  int hakios_battery_temperature(void) { return -273; }      /* "not known", as the driver says before its first reading */
-@@ -69,6 +88,10 @@ void hakios_cpufreq_init(void) {}
+@@ -69,6 +88,14 @@ void hakios_cpufreq_init(void) {}
  void hakios_ddr_quiesce(void) {}
  #endif
  
@@ -117,10 +117,32 @@ index ed5ca7f..b2ad71e 100644
 +void hakios_mtk_mali_init(void) {}
 +#endif
 +
++#ifndef HAKIOS_MTK_CPUFREQ
++void hakios_mtk_cpufreq_init(void) {}
++#endif
++
  #ifndef HAKIOS_ADRENO
  void hakios_adreno_init(void) {}
  void hakios_adreno_quiesce(void) {}
-@@ -99,6 +122,10 @@ void hakios_mpss_quiesce(void) {}
+@@ -80,10 +107,17 @@ void hakios_adreno_minute(void) {}
+ void hakios_wifi_init(void) {}
+ void hakios_wifi_stop(void) {}
+ void hakios_wifi_quiesce(void) {}
++#endif
++
++#ifndef HAKIOS_WIFI_STA
+ errno_t hakios_apple80211_ioctl(__unused u_long command, __unused void *data) { return EOPNOTSUPP; }
+ void HakiosWLANStart(__unused const char *interface, __unused const uint8_t *address) {}
+ #endif
+ 
++#ifndef HAKIOS_USB_WIFI
++void hakios_usb_wifi_start(__unused const uint8_t *mac) {}
++#endif
++
+ #ifndef HAKIOS_ADSP
+ void hakios_adsp_init(void) {}
+ void hakios_adsp_stop(void) {}
+@@ -99,6 +133,10 @@ void hakios_mpss_quiesce(void) {}
  #ifndef HAKIOS_VIRTIO_NET
  void hakios_virtio_net_init(void) {}
  #endif
@@ -177,7 +199,7 @@ index 63d10a4..2d765c2 100644
 +	file    bsd/dev/hakios.mtk_touch.c
 +	help    MediaTek MT6877 (ruby) SPI3 touch screen (FocalTech FT3680 / Goodix GT9916R, touchscreen=2)
 diff --git a/drivers/input/hakios.input.c b/drivers/input/hakios.input.c
-index 8452a55..fd9257c 100644
+index 8452a55..83cbb50 100644
 --- a/drivers/input/hakios.input.c
 +++ b/drivers/input/hakios.input.c
 @@ -12,6 +12,7 @@
@@ -208,7 +230,7 @@ index 8452a55..fd9257c 100644
  		error = msleep(&touch_queue, &touch_lock, PZERO | PCATCH, "hakios-touch", NULL);
  		if (error) {
  			lck_mtx_unlock(&touch_lock);
-@@ -272,6 +277,11 @@ static const struct cdevsw touch_cdevsw = {
+@@ -272,6 +277,12 @@ static const struct cdevsw touch_cdevsw = {
  	.d_mmap = eno_mmap, .d_strategy = eno_strat, .d_type = 0
  };
  
@@ -216,11 +238,12 @@ index 8452a55..fd9257c 100644
 +extern void hakios_mtk_touch_init(void);
 +extern void hakios_mtk_ufs_ro_init(void);
 +extern void hakios_mtk_mali_init(void);
++extern void hakios_mtk_cpufreq_init(void);
 +
  void
  hakios_input_init(void)
  {
-@@ -285,9 +295,13 @@ hakios_input_init(void)
+@@ -285,9 +296,14 @@ hakios_input_init(void)
  	hakios_virtio_input_init();
  	hakios_goodix_init();
  	hakios_buttons_init();
@@ -230,12 +253,13 @@ index 8452a55..fd9257c 100644
 +	hakios_mtk_ufs_ro_init();
  	hakios_ufs_init();
  	hakios_net_init();
++	hakios_mtk_cpufreq_init();
 +	hakios_mtk_mali_init();
  	hakios_adreno_init();
  	hakios_wifi_init();
  	hakios_adsp_init();
 diff --git a/drivers/map b/drivers/map
-index a291d3b..88f7e7b 100644
+index a291d3b..3bec296 100644
 --- a/drivers/map
 +++ b/drivers/map
 @@ -13,6 +13,8 @@ input    bsd/dev/hakios.focaltech_fw.h
@@ -264,12 +288,14 @@ index a291d3b..88f7e7b 100644
  
  core     bsd/dev/hakios.version.c
  core     bsd/dev/hakios.platform.c
-@@ -67,3 +72,5 @@ power   bsd/dev/hakios.thermal.c
+@@ -67,3 +72,7 @@ power   bsd/dev/hakios.thermal.c
  power   bsd/dev/hakios.pmic.c
  power   bsd/dev/hakios.battguard.c
  bluetooth bsd/dev/hakios.bt.c
 +storage  bsd/dev/hakios.mtk_ufs_ro.c
 +storage  bsd/dev/hakios.nbd.c
++power    bsd/dev/hakios.mtk_cpufreq_mt6877.c
++wifi     bsd/dev/hakios.usb_wifi.c
 diff --git a/drivers/net/conf b/drivers/net/conf
 index 068d8e0..ef0e6f9 100644
 --- a/drivers/net/conf
@@ -369,6 +395,21 @@ index 9b5411d..51e5dce 100644
 +		}
  	}
  }
+diff --git a/drivers/power/conf b/drivers/power/conf
+index 4993f85..575c1a6 100644
+--- a/drivers/power/conf
++++ b/drivers/power/conf
+@@ -10,6 +10,10 @@ driver BATTERY
+ 
+ driver CPUFREQ
+ 	file    bsd/dev/hakios.cpufreq.c
++
++driver MTK_CPUFREQ
++	file    bsd/dev/hakios.mtk_cpufreq_mt6877.c
++	help    MediaTek MT6877 CPU PLL + PMIC boost (cpu_boost=1)
+ 	help    the clock of the cores the kernel runs on (cpufreq=1), and the memory bus's votes (ddr=)
+ 
+ driver THERMAL
 diff --git a/drivers/storage/conf b/drivers/storage/conf
 index 7197573..a2442e4 100644
 --- a/drivers/storage/conf
@@ -385,6 +426,37 @@ index 7197573..a2442e4 100644
 +driver NBD
 +	file    bsd/dev/hakios.nbd.c
 +	help    HakiOS Network Block Device (/dev/nbd0..1) over TCP/USB ECM (nbd=1)
+diff --git a/drivers/wifi/conf b/drivers/wifi/conf
+index 1ef4fd3..a94bbb0 100644
+--- a/drivers/wifi/conf
++++ b/drivers/wifi/conf
+@@ -2,14 +2,22 @@
+ # CONFIG_HAKIOS_<NAME>=y in a defconfig builds a driver into the kernel; "standard" files are always built.
+ # tools/hakios-config.py reads this file; docs/drivers-config.md says what each word means and how it reaches XNU.
+ 
++driver WIFI_STA
++	file    bsd/dev/hakios.sta.c
++	file    bsd/dev/hakios.apple80211.c
++	file    iokit/Kernel/hakios.wlan.cpp iokitcpp
++	help    Shared Wi-Fi station thread, Apple80211 ioctl surface and HakiosWLAN IOKit interface
++
+ driver WIFI
+ 	file    bsd/dev/hakios.wifi.c
+ 	file    bsd/dev/hakios.wlfw.c
+ 	file    bsd/dev/hakios.lx.c
+-	file    bsd/dev/hakios.sta.c
+-	file    bsd/dev/hakios.apple80211.c
+-	file    iokit/Kernel/hakios.wlan.cpp iokitcpp
+-	requires QMI
++	requires QMI WIFI_STA
+ 	help    Wi-Fi of the WCN6750 (wifi=1, wifi_step=N): the DSP that runs the radio's firmware, Linux's ath11k
+ 	help    (its object, made by tools/mk-ath11k.sh, is linked in only with this), a station, and the Apple80211
+ 	help    surface Darwin's wifid talks to. Needs fw-wifi/ from the phone
++
++driver USB_WIFI
++	file    bsd/dev/hakios.usb_wifi.c
++	requires WIFI_STA
++	help    Virtual Wi-Fi station over USB-ECM (usb_wifi=1) for host NAT
 diff --git a/tools/apfs/mkapfs.py b/tools/apfs/mkapfs.py
 index 2628f4a..b60f769 100755
 --- a/tools/apfs/mkapfs.py

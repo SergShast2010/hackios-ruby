@@ -16,6 +16,7 @@ Examples:
 """
 
 import argparse
+import atexit
 import errno
 import os
 import shutil
@@ -407,7 +408,56 @@ def _iface_has_ip_up(iface: str, host_cidr: str) -> bool:
     return "UP" in (r2.stdout or "")
 
 
-def start_auto_net(target_mac: str = "02:00:5e:77:ee:01", host_cidr: str = "192.168.7.1/24") -> None:
+def _default_wan_iface() -> Optional[str]:
+    r = subprocess.run(["ip", "-4", "route", "show", "default"],
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    for line in (r.stdout or "").splitlines():
+        parts = line.split()
+        if "dev" in parts:
+            idx = parts.index("dev")
+            if idx + 1 < len(parts):
+                return parts[idx + 1]
+    return None
+
+
+def _setup_usb_nat(usb_iface: str, subnet: str = "192.168.7.0/24") -> None:
+    wan = _default_wan_iface()
+    if not wan:
+        print("[nat] warning: no default IPv4 route found; internet sharing skipped", flush=True)
+        return
+    _run_priv(["sysctl", "-q", "-w", "net.ipv4.ip_forward=1"])
+    nft_script = (
+        "table ip hakios_nat {\n"
+        "  chain postrouting {\n"
+        "    type nat hook postrouting priority srcnat; policy accept;\n"
+        f"    ip saddr {subnet} oifname \"{wan}\" masquerade\n"
+        "  }\n"
+        "  chain forward {\n"
+        "    type filter hook forward priority filter; policy accept;\n"
+        f"    iifname \"{usb_iface}\" accept\n"
+        f"    oifname \"{usb_iface}\" ct state established,related accept\n"
+        "  }\n"
+        "}\n"
+    )
+    _run_priv(["nft", "delete", "table", "ip", "hakios_nat"])
+    cmd = ["nft", "-f", "-"] if os.geteuid() == 0 else ["sudo", "-n", "nft", "-f", "-"]
+    r = subprocess.run(cmd, input=nft_script, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if r.returncode == 0:
+        print(f"[nat] NAT ready (nft): {usb_iface} ({subnet}) -> {wan} (masquerade)", flush=True)
+        return
+    rc1, _ = _run_priv(["iptables", "-t", "nat", "-C", "POSTROUTING", "-s", subnet, "-o", wan, "-j", "MASQUERADE"])
+    if rc1 != 0:
+        rc1, out1 = _run_priv(["iptables", "-t", "nat", "-A", "POSTROUTING", "-s", subnet, "-o", wan, "-j", "MASQUERADE"])
+    else:
+        out1 = ""
+    if rc1 == 0:
+        print(f"[nat] NAT ready (iptables): {usb_iface} ({subnet}) -> {wan} (masquerade)", flush=True)
+    else:
+        print(f"[nat] warning: failed to configure NAT (nft: {r.stdout.strip()}; iptables: {out1})", flush=True)
+
+
+def start_auto_net(target_mac: str = "02:00:5e:77:ee:01", host_cidr: str = "192.168.7.1/24",
+                   enable_nat: bool = True) -> None:
     if os.geteuid() != 0:
         # Refresh sudo credentials once interactively before spawning background monitor.
         rc = subprocess.run(["sudo", "-v"]).returncode
@@ -420,6 +470,36 @@ def start_auto_net(target_mac: str = "02:00:5e:77:ee:01", host_cidr: str = "192.
     else:
         print(f"[net] modprobe cdc_ether returned {rc}: {out}", flush=True)
 
+    dhcp_script = Path(__file__).resolve().parent / "ruby_dhcp.py"
+    dhcp_proc_holder = [None]
+
+    def _stop_dhcp():
+        proc = dhcp_proc_holder[0]
+        dhcp_proc_holder[0] = None
+        if proc is not None and proc.poll() is None:
+            try:
+                _run_priv(["kill", str(proc.pid)])
+            except Exception:
+                pass
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+    atexit.register(_stop_dhcp)
+
+    def _start_dhcp(iface: str):
+        _stop_dhcp()
+        if not enable_nat or not dhcp_script.exists():
+            return
+        cmd = [sys.executable, str(dhcp_script), iface]
+        if os.geteuid() != 0:
+            cmd = ["sudo", "-n"] + cmd
+        try:
+            dhcp_proc_holder[0] = subprocess.Popen(cmd)
+        except Exception as e:
+            print(f"[dhcp] failed to launch {dhcp_script.name}: {e}", flush=True)
+
     def _watch():
         last_iface = None
         last_ready = False
@@ -428,6 +508,7 @@ def start_auto_net(target_mac: str = "02:00:5e:77:ee:01", host_cidr: str = "192.
             if iface is None:
                 if last_iface is not None:
                     print(f"[net] USB ECM interface {last_iface} disconnected; waiting for reconnect...", flush=True)
+                    _stop_dhcp()
                     last_iface = None
                     last_ready = False
                 time.sleep(0.25)
@@ -437,6 +518,9 @@ def start_auto_net(target_mac: str = "02:00:5e:77:ee:01", host_cidr: str = "192.
                 rc2, out2 = _run_priv(["ip", "link", "set", iface, "up"])
                 if rc1 == 0 and rc2 == 0:
                     print(f"[net] USB ECM ready: {iface} ({target_mac}) -> {host_cidr} UP", flush=True)
+                    if enable_nat:
+                        _setup_usb_nat(iface)
+                        _start_dhcp(iface)
                     last_iface = iface
                     last_ready = True
                 else:
@@ -449,7 +533,6 @@ def start_auto_net(target_mac: str = "02:00:5e:77:ee:01", host_cidr: str = "192.
             time.sleep(0.35)
 
     threading.Thread(target=_watch, daemon=True).start()
-
 
 def parse_unit_spec(spec: str) -> tuple[list[Path], bool]:
     writable = False
@@ -484,6 +567,8 @@ def main():
                     help="Host-side USB ECM MAC to watch with --auto-net (default 02:00:5e:77:ee:01)")
     ap.add_argument("--net-cidr", default="192.168.7.1/24",
                     help="Host IP/prefix to assign with --auto-net (default 192.168.7.1/24)")
+    ap.add_argument("--no-nat", action="store_true",
+                    help="Disable automatic USB NAT + DHCP internet sharing in --auto-net mode")
     ap.add_argument("--quiet", action="store_true", help="Suppress per-connection log lines")
     args = ap.parse_args()
 

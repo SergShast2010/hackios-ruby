@@ -47,6 +47,8 @@ if [ "$XNU_SRC_ONLY" -eq 0 ]; then
     cp "$CFG/drivers/hakios.mtk_buttons.c"   "$K/drivers/input/"
     cp "$CFG/drivers/hakios.mtk_touch.c"     "$K/drivers/input/"
     cp "$CFG/drivers/hakios.mtk_usb_ecm.c"   "$K/drivers/net/"
+cp "$CFG/drivers/hakios.mtk_cpufreq_mt6877.c" "$K/drivers/power/"
+cp "$CFG/drivers/hakios.usb_wifi.c"           "$K/drivers/wifi/"
     cp "$CFG/drivers/hakios.mtk_ufs_ro.c"    "$K/drivers/storage/"
     cp "$CFG/drivers/hakios.nbd.c"           "$K/drivers/storage/"
 

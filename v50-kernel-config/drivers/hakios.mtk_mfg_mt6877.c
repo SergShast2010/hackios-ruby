@@ -1481,7 +1481,7 @@ mtk_mali_submit(uint64_t chain, bool fragment)
 	mmio_w32(g_mali.mali, js + JS_COMMAND_NEXT, JS_CMD_START);
 	lck_mtx_unlock(&mali_lock);
 
-	bool waited = wait_job(slot_mask, 1000);
+	bool waited = wait_job(slot_mask, 2500);
 
 	lck_mtx_lock(&mali_lock);
 	uint32_t raw = mmio_r32(g_mali.mali, MALI_JOB_IRQ_RAWSTAT);

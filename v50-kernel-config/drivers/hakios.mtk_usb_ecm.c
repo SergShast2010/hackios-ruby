@@ -2076,6 +2076,8 @@ mtk_usb_worker(__unused void *arg, __unused wait_result_t wr)
 	}
 }
 
+extern void hakios_usb_wifi_start(const uint8_t *mac);
+
 /* ---- HakiOS en0 link & static IPv4 192.168.7.2/24 configuration -------------------------------- */
 
 static struct hakios_net_link usb_ecm_link = {
@@ -2267,10 +2269,17 @@ hakios_mtk_usb_ecm_init(void)
 	wr32(u.mac, EPIESR_OFF, EPISR_EP0ISR | EPISR_SETUPEND);
 	wr32(u.mac, LV1IESR_OFF, LV1_BMU_INTR | LV1_MAC2_INTR);
 
-	/* 2. Attach BSD en0 + configure static 192.168.7.2/24 */
+	/* 2. Attach BSD en0 + configure static 192.168.7.2/24 (+ optional virtual Wi-Fi over USB) */
+	uint32_t usb_wifi_en = 0;
+	if (PE_parse_boot_argn("usb_wifi", &usb_wifi_en, sizeof(usb_wifi_en)) && usb_wifi_en != 0) {
+		usb_ecm_link.wireless = true;
+	}
 	memcpy(usb_ecm_link.address, ecm_phone_mac, ETHER_ADDR_LEN);
 	if (hakios_net_attach(&usb_ecm_link)) {
 		configure_en0_ipv4();
+		if (usb_ecm_link.wireless) {
+			hakios_usb_wifi_start(ecm_phone_mac);
+		}
 	}
 
 	/* 3. Attach GICv3 INTID 160 & start worker thread, then soft-connect D+ */
