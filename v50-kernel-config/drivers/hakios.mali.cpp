@@ -48,6 +48,7 @@ void MiniIOMobileFramebufferShow(const uint8_t * pixels, uint32_t width, uint32_
 uint32_t gMaliServiceStarted;
 uint32_t gMaliClients, gMaliBuffers, gMaliSubmits, gMaliFailed, gMaliShown;
 uint64_t gMaliLiveMade, gMaliLiveSurfaces, gMaliLiveLate;
+uint64_t gMaliFlushesDone, gMaliFlushesSkipped;
 
 struct mali_made { uint64_t address, size; uint32_t asked, flags; };
 struct mali_made gMaliMade[32];
@@ -149,6 +150,7 @@ struct mali_buffer {
 };
 
 static IOLock * gMaliLock;
+static uint32_t gMaliSmartFlush = 1;
 
 static inline void
 maliFlushSurfacePixels(MiniIOSurface * surface)
@@ -157,8 +159,39 @@ maliFlushSurfacePixels(MiniIOSurface * surface)
 		uint64_t bytes = round_page_64(surface->info.allocSize);
 		if (bytes <= MALI_BUFFER_MAX) {
 			FlushPoC_DcacheRegion((vm_offset_t)(surface->kbase + PAGE_SIZE), (unsigned)bytes);
+			OSAddAtomic64(1, (volatile SInt64 *)&gMaliFlushesDone);
 		}
 	}
+}
+
+static inline void
+maliFlushSurfaceForGPU(MiniIOSurface * surface)
+{
+	if (surface == NULL || surface->kbase == NULL || surface->info.allocSize == 0) {
+		return;
+	}
+	uint32_t seed = surface->shared()->seed;
+	if (gMaliSmartFlush != 0 && surface->maliCpuDirty == 0 && surface->maliFlushSeed == seed) {
+		OSAddAtomic64(1, (volatile SInt64 *)&gMaliFlushesSkipped);
+		return;
+	}
+	maliFlushSurfacePixels(surface);
+	surface->maliCpuDirty = 0;
+	surface->maliFlushSeed = seed;
+}
+
+static inline void
+maliInvalidateSurfaceForCPU(MiniIOSurface * surface)
+{
+	if (surface == NULL || surface->kbase == NULL || surface->info.allocSize == 0) {
+		return;
+	}
+	if (gMaliSmartFlush != 0 && surface->maliGpuDirty == 0) {
+		OSAddAtomic64(1, (volatile SInt64 *)&gMaliFlushesSkipped);
+		return;
+	}
+	maliFlushSurfacePixels(surface);
+	surface->maliGpuDirty = 0;
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -194,6 +227,7 @@ HakiosMaliStart(void)
 	if (gMaliServiceStarted) {
 		return;
 	}
+	PE_parse_boot_argn("mali_smart_flush", &gMaliSmartFlush, sizeof(gMaliSmartFlush));
 	gMaliLock = IOLockAlloc();
 	gpu = OSTypeAlloc(HakiosMali);
 	if (gpu == NULL || provider == NULL || !gpu->init() || !gpu->attach(provider)) {
@@ -234,8 +268,8 @@ MiniIOSurfaceDrawn(MiniIOSurface * surface, uint64_t milliseconds)
 		if (!mtk_mali_wait(seq, milliseconds * NSEC_PER_MSEC)) {
 			return false;
 		}
-		/* Non-coherent GPU (coh_en=0): invalidate CPU cache so display/CPU sees fresh GPU pixels */
-		maliFlushSurfacePixels(surface);
+		/* Non-coherent GPU (coh_en=0): invalidate CPU cache once after GPU draw */
+		maliInvalidateSurfaceForCPU(surface);
 		if (surface->maliSeq == seq) {
 			surface->maliSeq = 0;
 		}
@@ -491,7 +525,8 @@ HakiosMaliUserClient::surfaceBuffer(struct hakios_surface * request)
 		MiniIOSurfaceDrop(s);
 		return kIOReturnSuccess;
 	}
-	maliFlushSurfacePixels(s);
+	s->maliCpuDirty = 1;
+	maliFlushSurfaceForGPU(s);
 	b = newBuffer(s->memory, PAGE_SIZE, size, &request->handle);
 	if (b == NULL) {
 		memory->release();
@@ -603,7 +638,7 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 		}
 		bool done = (seq == 0) || mtk_mali_wait(seq, timeout > 0 ? (uint64_t) timeout : 0);
 		if (done && surf != NULL) {
-			maliFlushSurfacePixels(surf);
+			maliInvalidateSurfaceForCPU(surf);
 		}
 		if (surf != NULL) {
 			MiniIOSurfaceDrop(surf);
@@ -654,7 +689,7 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 				for (uint32_t k = 0; k < n; k++) {
 					b = buffer(handles[k]);
 					if (b != NULL && b->surface != NULL) {
-						maliFlushSurfacePixels(b->surface);
+						maliFlushSurfaceForGPU(b->surface);
 					}
 				}
 			}
@@ -680,6 +715,7 @@ HakiosMaliUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 						b->last_seq = seq;
 						if (b->surface != NULL) {
 							b->surface->maliSeq = seq;
+							b->surface->maliGpuDirty = 1;
 						}
 					}
 				}

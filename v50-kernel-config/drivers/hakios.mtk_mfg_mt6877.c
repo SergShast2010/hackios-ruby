@@ -48,6 +48,7 @@ extern uint64_t kvtophys(vm_offset_t va);
 extern vm_offset_t phystokv(uint64_t pa);
 extern void FlushPoC_DcacheRegion(vm_offset_t va, size_t length);
 extern kern_return_t kernel_thread_start(thread_continue_t, void *, thread_t *);
+extern kern_return_t kernel_thread_start_priority(thread_continue_t, void *, integer_t, thread_t *);
 extern void thread_deallocate(thread_t);
 extern kern_return_t thread_terminate(thread_t);
 extern void thread_set_thread_name(thread_t th, const char *name);
@@ -350,6 +351,7 @@ static struct {
 	volatile uint32_t gpu_irq_ok, mmu_irq_ok, job_irq_ok;
 	volatile uint64_t gpu_irq_cnt, mmu_irq_cnt, job_irq_cnt;
 	volatile uint64_t gpu_irq_spurious, mmu_irq_spurious, job_irq_spurious;
+	volatile uint32_t gpu_irq_spurious_streak, mmu_irq_spurious_streak, job_irq_spurious_streak;
 	uint32_t gpu_irq_test_ok;
 
 	/* Self-test results */
@@ -874,13 +876,15 @@ mali_gpu_irq_handler(__unused void *ctx, uint32_t intid)
 {
 	uint32_t stat = mmio_r32(g_mali.mali, MALI_GPU_IRQ_STAT);
 	if (stat == 0u) {
-		if (++g_mali.gpu_irq_spurious > MALI_IRQ_SPURIOUS_LIMIT) {
+		g_mali.gpu_irq_spurious++;
+		if (++g_mali.gpu_irq_spurious_streak > MALI_IRQ_SPURIOUS_LIMIT) {
 			mmio_w32(g_mali.mali, MALI_GPU_IRQ_MASK, 0u);
 			gic_v3_spi_mask(intid);
 			g_mali.gpu_irq_ok = 0;
 		}
 		return;
 	}
+	g_mali.gpu_irq_spurious_streak = 0;
 	mmio_w32(g_mali.mali, MALI_GPU_IRQ_CLEAR, stat);
 	g_mali.gpu_irq_cnt++;
 	wakeup((caddr_t)&mali_gpu_event);
@@ -891,13 +895,15 @@ mali_mmu_irq_handler(__unused void *ctx, uint32_t intid)
 {
 	uint32_t stat = mmio_r32(g_mali.mali, MALI_MMU_IRQ_STAT);
 	if (stat == 0u) {
-		if (++g_mali.mmu_irq_spurious > MALI_IRQ_SPURIOUS_LIMIT) {
+		g_mali.mmu_irq_spurious++;
+		if (++g_mali.mmu_irq_spurious_streak > MALI_IRQ_SPURIOUS_LIMIT) {
 			mmio_w32(g_mali.mali, MALI_MMU_IRQ_MASK, 0u);
 			gic_v3_spi_mask(intid);
 			g_mali.mmu_irq_ok = 0;
 		}
 		return;
 	}
+	g_mali.mmu_irq_spurious_streak = 0;
 	g_mali.last_fail_mmu   = stat;
 	g_mali.last_fail_fault = mmio_r32(g_mali.mali, MALI_AS0 + AS_FAULTSTATUS);
 	g_mali.last_fail_addr  = (uint64_t)mmio_r32(g_mali.mali, MALI_AS0 + AS_FAULTADDRESS_LO) |
@@ -912,12 +918,14 @@ mali_job_irq_handler(__unused void *ctx, uint32_t intid)
 	uint32_t stat = mmio_r32(g_mali.mali, MALI_JOB_IRQ_STAT);
 	mmio_w32(g_mali.mali, MALI_JOB_IRQ_MASK, 0u);
 	if (stat == 0u) {
-		if (++g_mali.job_irq_spurious > MALI_IRQ_SPURIOUS_LIMIT) {
+		g_mali.job_irq_spurious++;
+		if (++g_mali.job_irq_spurious_streak > MALI_IRQ_SPURIOUS_LIMIT) {
 			gic_v3_spi_mask(intid);
 			g_mali.job_irq_ok = 0;
 		}
 		return;
 	}
+	g_mali.job_irq_spurious_streak = 0;
 	g_mali.job_irq_cnt++;
 	wakeup((caddr_t)&mali_wait_event);
 }
@@ -1543,7 +1551,7 @@ mtk_mali_enqueue(uint64_t chain, bool fragment)
 	lck_mtx_lock(&mali_queue_lock);
 	if (!mali_worker_started) {
 		thread_t thread = THREAD_NULL;
-		if (kernel_thread_start(mali_worker, NULL, &thread) == KERN_SUCCESS && thread != THREAD_NULL) {
+		if (kernel_thread_start_priority(mali_worker, NULL, 92, &thread) == KERN_SUCCESS && thread != THREAD_NULL) {
 			thread_set_thread_name(thread, "the Mali's jobs");
 			thread_deallocate(thread);
 			mali_worker_started = true;
@@ -1667,6 +1675,7 @@ extern void HakiosMaliStart(void);
 extern uint32_t gMaliServiceStarted;
 extern uint32_t gMaliClients, gMaliBuffers, gMaliSubmits, gMaliFailed, gMaliShown;
 extern uint64_t gMaliLiveMade, gMaliLiveSurfaces, gMaliLiveLate;
+extern uint64_t gMaliFlushesDone, gMaliFlushesSkipped;
 
 /* =========================================================================
  * Persistent sysctl kern.hakios.mali & driver entry point
@@ -1695,7 +1704,8 @@ sysctl_hakios_mali(__unused struct sysctl_oid *oidp, __unused void *arg1,
 	    "irq: gpu=%u(ok=%u cnt=%llu sp=%llu test=%u) mmu=%u(ok=%u cnt=%llu sp=%llu) job=%u(ok=%u cnt=%llu sp=%llu)\n"
 	    "selftest: id=%s(0x%08x/raw=0x%x/js=0x%x/flt=0x%x) mmu=%s(0x%08x/raw=0x%x/js=0x%x/flt=0x%x) api=%s(0x%08x/va=0x%llx/seq=%llu)\n"
 	    "queue: submits=%llu failed=%llu done=%llu granules=%llu pt_top=0x%llx\n"
-	    "iokit: started=%u clients=%u bufs=%u submits=%u shown=%u live_bo=%llu live_surf=%llu live_late=%llu",
+	    "iokit: started=%u clients=%u bufs=%u submits=%u shown=%u live_bo=%llu live_surf=%llu live_late=%llu flush=%llu/%llu\n"
+	    "last_fail: slot=%u raw=0x%x status=0x%x mmu=0x%x fault=0x%x@0x%llx chain=0x%llx",
 	    g_mali.stage, g_mali.state, g_mali.target_mhz,
 	    g_mali.pmif_done, g_mali.hwcid, g_mali.swcid, vsram_uv, vgpu_uv,
 	    g_mali.xpu_b, g_mali.xpu2_b, g_mali.xpu_a, g_mali.xpu2_a,
@@ -1723,7 +1733,11 @@ sysctl_hakios_mali(__unused struct sysctl_oid *oidp, __unused void *arg1,
 	    (unsigned long long)pt_top_phys,
 	    gMaliServiceStarted, gMaliClients, gMaliBuffers, gMaliSubmits, gMaliShown,
 	    (unsigned long long)gMaliLiveMade, (unsigned long long)gMaliLiveSurfaces,
-	    (unsigned long long)gMaliLiveLate);
+	    (unsigned long long)gMaliLiveLate,
+	    (unsigned long long)gMaliFlushesDone, (unsigned long long)gMaliFlushesSkipped,
+	    g_mali.last_fail_slot, g_mali.last_fail_raw, g_mali.last_fail_status,
+	    g_mali.last_fail_mmu, g_mali.last_fail_fault,
+	    (unsigned long long)g_mali.last_fail_addr, (unsigned long long)g_mali.last_fail_chain);
 	if (n < 0) n = 0;
 	if ((size_t)n >= sizeof(buf)) n = (int)sizeof(buf) - 1;
 	return SYSCTL_OUT(req, buf, (size_t)n + 1);

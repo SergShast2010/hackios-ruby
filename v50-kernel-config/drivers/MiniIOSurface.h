@@ -123,6 +123,9 @@ public:
 	OSDictionary *                  values;
 	uint32_t                        useCount[2];
 	uint64_t                        maliSeq;        /* last Mali job seq drawing into this surface (HakiosMali) */
+	uint32_t                        maliFlushSeed;  /* shared()->seed at last CPU->GPU D-cache flush */
+	uint32_t                        maliCpuDirty;   /* CPU wrote surface pixels since last GPU flush */
+	uint32_t                        maliGpuDirty;   /* GPU drew into surface since last CPU cache invalidate */
 	uint32_t                        purgeable;
 	bool                            traced;         /* made by a program of boot-arg surftrace_of: its ports are said too */
 

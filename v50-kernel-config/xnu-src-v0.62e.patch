@@ -37,7 +37,43 @@
  		}
 --- a/iokit/Kernel/MiniIOMobileFramebuffer.cpp
 +++ b/iokit/Kernel/MiniIOMobileFramebuffer.cpp
-@@ -839,8 +839,12 @@
+@@ -260,6 +260,14 @@
+  * starts, with fb_measure's reads, and if it does not count as a line counter should, frames stay on their beat.
+  */
+ static TUNABLE(uint32_t, gBeam, "fb_beam", 1);
++static TUNABLE(uint32_t, gMtkRdma, "fb_mtk_rdma", 0);
++#define MTK_MT6877_DISP_RDMA0   0x14007000UL            /* MT6877 DISP_RDMA0 (ruby_live.dts) */
++#define MTK_RDMA_GLOBAL_CON     0x0010
++#define MTK_RDMA_SIZE_CON_0     0x0014
++#define MTK_RDMA_SIZE_CON_1     0x0018
++#define MTK_RDMA_IN_LINE_CNT    0x0124
++#define MTK_RDMA_OUT_LINE_CNT   0x012C
++#define MTK_RDMA_LINE_MASK      0x3FFFU
+ extern "C" vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+ static inline uint32_t refreshHz(void);
+ 
+@@ -382,7 +390,9 @@
+ 	 * their beat: neither a slow one nor a quick one then lands on the wrong side of it.
+ 	 */
+ 	uint64_t        fBeat;                  /* the beat the last frame was shown on */
+-	vm_offset_t     fBeamIntf;              /* fb_beam: the DSI interface's registers, once they were seen to count */
++	vm_offset_t     fBeamIntf;              /* fb_beam: the DSI/RDMA interface's registers, once they were seen to count */
++	uint32_t        fBeamLineOffset;        /* ... register offset of line counter */
++	uint32_t        fBeamLineMask;          /* ... bitmask of line counter */
+ 	uint32_t        fBeamLines;             /* ... lines of a scan, blanking included */
+ 	uint64_t        fBeamPeriod;            /* ... how long a scan takes */
+ 	uint64_t        fBeamScan;              /* ... when the scan that shows the frame being written begins */
+@@ -444,6 +454,9 @@
+ 	uint64_t beamNextScan(uint64_t now);
+ 	void beamWait(const struct RowJob * job, int32_t lastRow);
+ 	void beamShareDone(const struct RowJob * job, unsigned share, int32_t firstRow, int32_t lastRow, uint64_t began);
++public:
++	int formatBeamStats(char *buf, size_t len);
++private:
+ 	/* the scaling shared out (fb_threads): fThreads drawers, the presenter and fThreads - 1 helpers */
+ 	unsigned        fThreads;
+ 	IOLock *        fHelperLock;
+@@ -839,8 +852,12 @@
  		}
  		to = (uint32_t *) (fBase + (size_t) y * fRowBytes);
  		if (job->unscaled) {
@@ -52,7 +88,7 @@
  			continue;
  		}
  		if (filter) {
-@@ -888,11 +892,11 @@
+@@ -888,11 +905,11 @@
  			for (uint32_t i = 0, n = (uint32_t) (cx1 - cx0); i < n; i++) {
  				uint32_t c = column[i], w = weights[i], a = from[c];
  
@@ -66,7 +102,167 @@
  			}
  		}
  	}
-@@ -1508,11 +1512,15 @@
+@@ -949,6 +966,24 @@
+ 	((IOMobileFramebuffer *) self)->beamProbe();
+ }
+ 
++struct hakios_fb_beam_info {
++	const char *mode;
++	uint32_t active;
++	uint32_t gcon;
++	uint32_t width;
++	uint32_t height;
++	uint32_t line_off;
++	uint32_t min_line;
++	uint32_t max_line;
++	uint32_t lines;
++	uint32_t wraps;
++	uint64_t period_us;
++	uint32_t in_sample[2];
++	uint32_t out_sample[2];
++	IOMobileFramebuffer *fb;
++};
++static struct hakios_fb_beam_info gBeamInfo = { "init", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0, 0}, {0, 0}, NULL };
++
+ void
+ IOMobileFramebuffer::beamProbe(void)
+ {
+@@ -956,6 +991,116 @@
+ 	uint32_t first, frames, line, lines = 0, smallest = ~0u;
+ 	uint64_t began, ended, until;
+ 
++	gBeamInfo.fb = this;
++	if (gMtkRdma != 0) {
++		/* MT6877 DISP_RDMA0 read-only scanline probe (safe: only reads active RDMA0 line counter) */
++		gBeamInfo.mode = "mtk_rdma";
++		IOSleep(5000);
++		intf = ml_io_map((vm_offset_t)MTK_MT6877_DISP_RDMA0, 0x1000);
++		if (intf == 0) {
++			gBeamInfo.mode = "mtk_rdma_nomap";
++			return;
++		}
++		uint32_t gcon = *(volatile uint32_t *)(intf + MTK_RDMA_GLOBAL_CON);
++		uint32_t s0   = *(volatile uint32_t *)(intf + MTK_RDMA_SIZE_CON_0);
++		uint32_t s1   = *(volatile uint32_t *)(intf + MTK_RDMA_SIZE_CON_1);
++		gBeamInfo.gcon   = gcon;
++		gBeamInfo.width  = s0 & 0x1FFFU;
++		gBeamInfo.height = s1 & 0xFFFFFU;
++		gBeamInfo.out_sample[0] = *(volatile uint32_t *)(intf + MTK_RDMA_OUT_LINE_CNT);
++		gBeamInfo.in_sample[0]  = *(volatile uint32_t *)(intf + MTK_RDMA_IN_LINE_CNT);
++		delay(2000);
++		gBeamInfo.out_sample[1] = *(volatile uint32_t *)(intf + MTK_RDMA_OUT_LINE_CNT);
++		gBeamInfo.in_sample[1]  = *(volatile uint32_t *)(intf + MTK_RDMA_IN_LINE_CNT);
++		if ((gcon & 1U) == 0) {
++			gBeamInfo.mode = "mtk_rdma_off";
++			IOLog("MiniIOMobileFramebuffer: fb_mtk_rdma: RDMA0 GLOBAL_CON=0x%x (engine off)\n", gcon);
++			return;
++		}
++		const uint32_t candidates[2] = { MTK_RDMA_OUT_LINE_CNT, MTK_RDMA_IN_LINE_CNT };
++		uint32_t chosen_off = 0;
++		for (int c = 0; c < 2; c++) {
++			uint32_t off = candidates[c];
++			uint32_t lo = ~0u, hi = 0;
++			nanoseconds_to_absolutetime(80 * NSEC_PER_MSEC, &until);
++			until += mach_absolute_time();
++			while (mach_absolute_time() < until) {
++				uint32_t l = (*(volatile uint32_t *)(intf + off)) & MTK_RDMA_LINE_MASK;
++				if (l < lo) lo = l;
++				if (l > hi) hi = l;
++			}
++			gBeamInfo.line_off = off;
++			gBeamInfo.min_line = lo;
++			gBeamInfo.max_line = hi;
++			if (hi >= fPanelHeight / 2 && hi <= fPanelHeight * 2 && lo <= fPanelHeight / 4 && hi > lo + 200) {
++				chosen_off = off;
++				smallest = lo;
++				lines = hi;
++				break;
++			}
++		}
++		if (chosen_off == 0) {
++			gBeamInfo.mode = "mtk_rdma_norange";
++			IOLog("MiniIOMobileFramebuffer: fb_mtk_rdma: line counter not in range (gcon=0x%x size=%ux%u min=%u max=%u out=0x%x/0x%x in=0x%x/0x%x)\n",
++			    gcon, gBeamInfo.width, gBeamInfo.height, gBeamInfo.min_line, gBeamInfo.max_line,
++			    gBeamInfo.out_sample[0], gBeamInfo.out_sample[1], gBeamInfo.in_sample[0], gBeamInfo.in_sample[1]);
++			return;
++		}
++		/* Measure exact frame period by counting wrap-arounds over ~500 ms */
++		uint32_t span = lines - smallest;
++		uint32_t hi_thr = smallest + (span * 3u) / 4u;
++		uint32_t lo_thr = smallest + span / 4u;
++		bool armed = false;
++		uint32_t wraps = 0;
++		uint64_t first_wrap = 0, last_wrap = 0;
++		nanoseconds_to_absolutetime(520 * NSEC_PER_MSEC, &until);
++		until += mach_absolute_time();
++		while (mach_absolute_time() < until) {
++			uint32_t l = (*(volatile uint32_t *)(intf + chosen_off)) & MTK_RDMA_LINE_MASK;
++			if (!armed) {
++				if (l >= hi_thr) {
++					armed = true;
++				}
++			} else if (l <= lo_thr) {
++				uint64_t t = mach_absolute_time();
++				if (first_wrap == 0) {
++					first_wrap = t;
++				} else {
++					last_wrap = t;
++					wraps++;
++				}
++				armed = false;
++			}
++		}
++		gBeamInfo.wraps = wraps;
++		if (wraps < 5 || last_wrap <= first_wrap) {
++			gBeamInfo.mode = "mtk_rdma_nowraps";
++			IOLog("MiniIOMobileFramebuffer: fb_mtk_rdma: only %u wraps in 520 ms\n", wraps);
++			return;
++		}
++		uint64_t period = (last_wrap - first_wrap) / wraps;
++		uint64_t period_ns = 0;
++		absolutetime_to_nanoseconds(period, &period_ns);
++		gBeamInfo.period_us = period_ns / NSEC_PER_USEC;
++		if (gBeamInfo.period_us < 4000 || gBeamInfo.period_us > 30000) {
++			gBeamInfo.mode = "mtk_rdma_badperiod";
++			IOLog("MiniIOMobileFramebuffer: fb_mtk_rdma: unexpected period %llu us (%u wraps)\n",
++			    (unsigned long long)gBeamInfo.period_us, wraps);
++			return;
++		}
++		fBeamLineOffset = chosen_off;
++		fBeamLineMask   = MTK_RDMA_LINE_MASK;
++		fBeamLines      = lines + 1;
++		fBeamPeriod     = period;
++		gBeamInfo.lines  = fBeamLines;
++		gBeamInfo.active = 1;
++		IOLog("MiniIOMobileFramebuffer: fb_mtk_rdma: active off=0x%x lines=%u (min=%u max=%u) period=%llu us (%u wraps): frames race the beam\n",
++		    chosen_off, fBeamLines, smallest, lines, (unsigned long long)gBeamInfo.period_us, wraps);
++		__atomic_thread_fence(__ATOMIC_RELEASE);
++		fBeamIntf = intf;
++		return;
++	}
++
+ 	IOSleep(60000);
+ 	intf = panelInterface();
+ 	if (intf == 0) {
+@@ -994,6 +1139,8 @@
+ 		    "frames stay on their beat\n", frames, smallest, lines);
+ 		return;
+ 	}
++	fBeamLineOffset = INTF_LINE_COUNT;
++	fBeamLineMask = ~0u;
+ 	fBeamLines = lines + 1;
+ 	fBeamPeriod = (ended - began) / frames;
+ 	absolutetime_to_nanoseconds(fBeamPeriod, &began);
+@@ -1007,7 +1154,7 @@
+ uint64_t
+ IOMobileFramebuffer::beamNextScan(uint64_t now)
+ {
+-	uint32_t line = *(volatile uint32_t *)(fBeamIntf + INTF_LINE_COUNT);
++	uint32_t line = (*(volatile uint32_t *)(fBeamIntf + fBeamLineOffset)) & fBeamLineMask;
+ 	uint64_t scan = now - fBeamPeriod * (line < fBeamLines ? line : fBeamLines - 1) / fBeamLines + fBeamPeriod;
+ 	/*
+ 	 * The first share is written from its top down about as fast as the scan reads it, so it may begin just before the
+@@ -1508,11 +1655,15 @@
  			}
  		}
  		if (sid == 0) {
@@ -85,7 +281,7 @@
  			}
  			continue;
  		}
-@@ -2052,6 +2060,162 @@
+@@ -2052,6 +2203,162 @@
  	}
  }
  
@@ -248,6 +444,49 @@
  void
  MiniIOMobileFramebufferStart(IOService * provider)
  {
+@@ -2069,3 +2376,42 @@
+ 	}
+ 	fb->release();
+ }
++
++int
++IOMobileFramebuffer::formatBeamStats(char *buf, size_t len)
++{
++	uint32_t cur_line = fBeamIntf != 0 ? ((*(volatile uint32_t *)(fBeamIntf + fBeamLineOffset)) & fBeamLineMask) : 0;
++	return snprintf(buf, len,
++	    "mode=%s active=%u gcon=0x%x size=%ux%u off=0x%x min=%u max=%u lines=%u period_us=%llu wraps=%u cur=%u\n"
++	    "samples: out=0x%x->0x%x in=0x%x->0x%x\n"
++	    "stats: scans=%u missed=%u torn=%u/%u/%u/%u close=%u/%u/%u/%u onbeat=%u",
++	    gBeamInfo.mode, gBeamInfo.active, gBeamInfo.gcon, gBeamInfo.width, gBeamInfo.height,
++	    gBeamInfo.line_off, gBeamInfo.min_line, gBeamInfo.max_line, gBeamInfo.lines,
++	    (unsigned long long)gBeamInfo.period_us, gBeamInfo.wraps, cur_line,
++	    gBeamInfo.out_sample[0], gBeamInfo.out_sample[1], gBeamInfo.in_sample[0], gBeamInfo.in_sample[1],
++	    fStatScans, fStatScansMissed,
++	    fStatShareTorn[0], fStatShareTorn[1], fStatShareTorn[2], fStatShareTorn[3],
++	    fStatShareClose[0], fStatShareClose[1], fStatShareClose[2], fStatShareClose[3],
++	    fStatOnBeat);
++}
++
++static int
++sysctl_hakios_fb_beam(__unused struct sysctl_oid *oidp, __unused void *arg1,
++    __unused int arg2, struct sysctl_req *req)
++{
++	char buf[512];
++	int n;
++	if (gBeamInfo.fb != NULL) {
++		n = gBeamInfo.fb->formatBeamStats(buf, sizeof(buf));
++	} else {
++		n = snprintf(buf, sizeof(buf), "mode=%s active=0 (no fb)", gBeamInfo.mode);
++	}
++	if (n < 0) n = 0;
++	if ((size_t)n >= sizeof(buf)) n = (int)sizeof(buf) - 1;
++	return SYSCTL_OUT(req, buf, (size_t)n + 1);
++}
++
++SYSCTL_PROC(_kern_hakios, OID_AUTO, fb_beam,
++    CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED,
++    0, 0, sysctl_hakios_fb_beam, "A",
++    "MiniIOMobileFramebuffer beam-sync telemetry");
 --- a/osfmk/arm/io_map.c
 +++ b/osfmk/arm/io_map.c
 @@ -101,9 +101,13 @@

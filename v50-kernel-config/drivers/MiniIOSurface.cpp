@@ -1897,6 +1897,7 @@ IOSurfaceRootUserClient::lockCommon(uint32_t sid, uint32_t options, user_addr_t 
 
 		if (!(options & kSurfaceLockReadOnly)) {
 			sh->seed++;
+			ref->surface->maliCpuDirty = 1;
 		}
 		seed = sh->seed;
 	}
