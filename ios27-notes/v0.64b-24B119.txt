@@ -1,0 +1,9 @@
+v0.64b-ios27 (xnu-12377.121.6 + iOS 27.2 24B119)
+Fixes:
+- apfs_vfsops.c: am_nx.cheap_requests excludes hakios_nbd_dev(rdev) (eliminates small unclustered read storm)
+- hakios_mtk_usb_ecm.c: RX_RING_N doubled 64 -> 128 (2048 B GPD ring < PAGE_SIZE)
+- hakios_nbd.c: NBD_MAX_XFER 256 KiB -> 64 KiB (fits cleanly in RX ring), SO_RCVTIMEO/SNDTIMEO 10s -> 4s, up to 8 transport retries with 150 ms backoff (prevents EIO -> SIGBUS on launchd boot tasks such as auearlyboot)
+- cmdline: added fb_queue=1 (per docs/release27.md Metal configuration)
+
+Image: Mu-ruby-ios27-v0.64b.img (6881280 B, PACKED 6222486/6291456 B, margin 68970 B)
+SHA256: 651ac7c027e6ec3f1fd37239bcaedf00951dd8380456e9c354556410395f0ee2 (reproducible x2)
