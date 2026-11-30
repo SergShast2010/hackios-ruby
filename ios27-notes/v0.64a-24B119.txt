@@ -1,0 +1,11 @@
+iOS 27.2 (24B119, iPhone12,1) bring-up on ruby (MT6877) - v0.64a
+
+Fixes in v0.64a:
+1. Applied captured corecrypto FIPS HMAC to dyld_shared_cache_arm64e.21 via fips26.py + pacstrip resign:
+   STORED   (In variable):   AE2C707EB9149A03BA76C9B332CA5C2FBF758191271C221E28EACA40D8065C18
+   COMPUTED (MAC generated): F0BBB5196E13FC74FEF80014965B915B0882AD557535BCAA07E34BA4959771D1
+   Repacked system27-prune.apfs (3.9G).
+2. Fixed 30-second boot stall after "MiniFairPlay: the service is up":
+   IOKitInitializeTime() in xnu-12377 iokit/Kernel/IOStartIOKit.cpp waited 30s for IORTC.
+   Wrapped waitForService("IORTC") in #ifndef BCM2837 (matching xnu-8796).
+3. Added small_cores_after=0 to boot cmdline so all 8 cores start immediately without the 28s delayed timer.
