@@ -553,6 +553,10 @@ def main():
     ap.add_argument("--unit1", help="Image(s) for /dev/nbd1")
     ap.add_argument("--unit2", help="Image(s) for /dev/nbd2")
     ap.add_argument("--unit3", help="Image(s) for /dev/nbd3")
+    ap.add_argument("--ios27", action="store_true",
+                    help="Serve iOS 27.2 (24B119) system27-prune.apfs on unit0 and root26-sys.apfs on unit1")
+    ap.add_argument("--ios27-dir", default=str(Path.home() / "hackios/xnu-ios27/build/ios27/ios27"),
+                    help="Directory holding system27-prune.apfs and root26-sys.apfs for --ios27")
     ap.add_argument("--darwin", action="store_true",
                     help="Serve HakiOS Darwin 16.5 preset: unit0=rootfs+cryptex-os+cryptex-app, unit1=root.apfs")
     ap.add_argument("--var-hfs", type=Path, help="Optional persistent HFS+ var image for /dev/nbd2 (:rw)")
@@ -577,6 +581,13 @@ def main():
         make_test_apfs(args.make_test_apfs, size_mb=args.test_mb)
     if args.make_test_rw:
         make_test_rw(args.make_test_rw, size_mb=1)
+
+    if args.ios27:
+        ios27_dir = Path(args.ios27_dir)
+        if not args.unit0:
+            args.unit0 = f"{ios27_dir / 'system27-prune.apfs'}:ro"
+        if not args.unit1:
+            args.unit1 = f"{ios27_dir / 'root26-sys.apfs'}:ro"
 
     if args.darwin:
         sysdir = XNU_ROOT / "sysimage"
