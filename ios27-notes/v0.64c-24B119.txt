@@ -1,0 +1,6 @@
+v0.64c-ios27 (iOS 27.2 24B119 on ruby / MT6877)
+- hakios_mtk_usb_ecm.c: strict FIFO RX ring drain starting from u.rx_deq (fixes out-of-order TCP packets), USB worker priority boosted to 91
+- hakios_nbd.c: NBD worker priority boosted to 85, automatic 1024B single-packet split fallback on retry, retry diagnostics + USB stats dump
+- boot-args: added tcp_log=0 to stop video_console scroll stalls during TCP events
+- Image: Mu-ruby-ios27-v0.64c.img (6881280 B, PACKED 6222572/6291456 B, margin 68884 B)
+- SHA256: f4b9d3b5c49fe9b88149c4d50bcabb2364add3f3ea8bd66544c7f20da7c4963f (reproducibility PASS)
