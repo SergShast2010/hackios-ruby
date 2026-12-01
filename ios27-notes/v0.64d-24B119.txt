@@ -1,0 +1,6 @@
+v0.64d-ios27 (iOS 27.2 24B119 on ruby / MT6877)
+- gic_v3_irq.c: clear ICC_CTLR_EL1.EOImode (bit 1) on every CPU during gic_v3_irq_cpu_init() (matches 16.5 fix + mtkloader; fixes ATF/GenieZone leaving EOImode=1 on secondary cores 1..7 so SGIs/timer IRQs were never deactivated and DebuggerXCallEnter timed out on cpus 1..7)
+- loader_return.c: fix dropped panic text when debug_buf exceeds 256 KiB (cap at 16 KiB fallback instead of skipping, stop before PMOC compressed binary stackshot trailer)
+- v50_loader.c: detect "== PANIC:" in addition to "panic(" so UEFI screen highlights panic banner in red even when panic came via trap before SavePanicInfo
+- Image: Mu-ruby-ios27-v0.64d.img (6881280 B, PACKED 6222870/6291456 B, margin 68586 B)
+- SHA256: 4ced7654592a189ccb2caa6402d23687f17e6a67f47fc9bcc997633e3fbd4373 (reproducibility x2 PASS)

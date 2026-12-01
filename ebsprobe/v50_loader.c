@@ -884,7 +884,7 @@ __attribute__((noinline, noreturn)) void V50OnXnuReturn(
     int usb_up   = valid_log && sfind_n(log, log_len, "mtk_usb_ecm: ECM data alt=1");
     int nbd_rdy  = valid_log && sfind_n(log, log_len, "nbd: ready");
     int nbd_up   = valid_log && sfind_n(log, log_len, "nbd0: connected");
-    int real_panic = valid_log && sfind_n(log, log_len, "panic(") && !sfind_n(log, log_len, "PID 1 DONE") && !sfind_n(log, log_len, "INPUT SUMMARY:");
+    int real_panic = valid_log && (sfind_n(log, log_len, "panic(") || sfind_n(log, log_len, "== PANIC:")) && !sfind_n(log, log_len, "PID 1 DONE") && !sfind_n(log, log_len, "INPUT SUMMARY:");
 
 #ifdef V50_DARWIN
     if (hello_ok && !real_panic) {
@@ -945,7 +945,7 @@ __attribute__((noinline, noreturn)) void V50OnXnuReturn(
                 while (scan < log_len && log[scan] != '\n') scan++;
                 uint64_t ll = scan - ls;
                 if (scan < log_len && log[scan] == '\n') scan++;
-                if (ll > 0 && sfind_n(log + ls, ll, "panic(")) {
+                if (ll > 0 && (sfind_n(log + ls, ll, "panic(") || sfind_n(log + ls, ll, "== PANIC:"))) {
                     char pbuf[96];
                     uint32_t pn = 0;
                     uint64_t pcopy = ll < 88u ? ll : 88u;
